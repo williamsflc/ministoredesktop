@@ -124,6 +124,7 @@ public class PanelVenta extends javax.swing.JPanel {
                          .replace("${nombre_cliente}", tNombre.getText())
                          .replace("${nit_cliente}",tNit.getText())
                          .replace("${asesor}", asesor)
+                         .replace("${recibo}", numeroRecibo())
                          + "\n" + Util.rpad("", 59, '-')
                          +"\nProducto                   Cant   Precio              Total";
             }
@@ -135,7 +136,8 @@ public class PanelVenta extends javax.swing.JPanel {
                 sb.append(" * Subtotal:     ").append(Util.lpad(tTotal.getText(),      15, ' ')).append("\n");
                 sb.append(" * Descuento:    ").append(Util.lpad("- "+tDescuento.getText(),  15, ' ')).append("\n");
                 sb.append(" * Total a pagar:").append(Util.lpad(tTotalAPagar.getText(),15, ' ')).append("\n"); 
-                sb.append(Resources.p("app.invoice.footer"));
+                String pie = Resources.p("app.invoice.footer");
+                sb.append(pie == null ? "" : pie.replace("${recibo}", numeroRecibo()));
                 return sb.toString();
             }
         });
@@ -296,6 +298,14 @@ public class PanelVenta extends javax.swing.JPanel {
     private static String valorTexto(Object value) {
         return value == null ? "" : String.valueOf(value);
     }
+
+    /**
+     * Valor del tag ${recibo}: el id de la venta. Una venta nueva aún no tiene
+     * id (se asigna al finalizarla), por lo que queda vacío.
+     */
+    private String numeroRecibo() {
+        return idVenta == null ? "" : String.valueOf(idVenta);
+    }
     
     public void refresh(){
         if(products == null || products.isEmpty()){
@@ -360,7 +370,6 @@ public class PanelVenta extends javax.swing.JPanel {
         this.chbFactura.setSelected(false);
         this.mostratDatosFacturacion(false);
         this.mapListTextPane1.setData(new ArrayList<>());
-        //insertarLogo();
         this.panelDescuentoSobreTotal.setVisible(false);
         this.cbDescuento.setSelectedItem("No");
         this.cbDescuento.setEnabled("Habilitado".equalsIgnoreCase(Resources.p("desc.x.venta.total")));
@@ -503,24 +512,6 @@ public class PanelVenta extends javax.swing.JPanel {
             this.scrollToBottom();
         }catch(Throwable err){
             JOptionPane.showMessageDialog(this, "No se pudo agregar el producto: "+err.getMessage(),"Error al agregar producto",JOptionPane.ERROR_MESSAGE);
-        }
-    }
-    
-    
-    private void insertarLogo(){
-        //insertamos el logo
-        int pos = mapListTextPane1.getText().indexOf("${logo}");
-        if(MinistoreDesktop.log != null && pos >= 0){
-            StyledDocument doc = mapListTextPane1.getStyledDocument();
-            ImageIcon icon = new ImageIcon(MinistoreDesktop.logo.getScaledInstance(150, 150, Image.SCALE_SMOOTH));
-            Style style = mapListTextPane1.addStyle("Imagen", null);
-            StyleConstants.setIcon(style, icon);
-            try {
-                doc.remove(pos, 7);
-                doc.insertString(pos, " ", style);
-            } catch (BadLocationException e) {
-                e.printStackTrace();
-            }
         }
     }
     
@@ -712,25 +703,31 @@ public class PanelVenta extends javax.swing.JPanel {
         return true;
     }
 
-    private void finalizarVenta(){
-        
+    /**
+     * Registra la venta en curso.
+     *
+     * @return el registro de la venta guardada (igual al que usa el histórico)
+     * para mostrarla en pantalla, o null si no se finalizó.
+     */
+    private Map<String,Object> finalizarVenta(){
+
         try{
-            
+
             List<Map<String,Object>> detalle = mapListTextPane1.getData();
-                    
+
             if(detalle.isEmpty()){
                 JOptionPane.showMessageDialog(this, "Debe agregar al menos un producto antes de finalizar la compra");
-                return;
+                return null;
             }
-            
+
             if(getCambio() < 0){
                 JOptionPane.showMessageDialog(this, "No se ha cubierto el monto total a pagar con el monto en 'Efectivo' o 'Tarjeta' ingresado");
                 tEfectivo.requestFocus();
-                return;
+                return null;
             }
 
             if (!validarStockVentaContraBD(detalle)) {
-                return;
+                return null;
             }
         
 
@@ -776,19 +773,29 @@ public class PanelVenta extends javax.swing.JPanel {
             }
 
             dbVentas.registrarVentaFinalizada(info, detalle, descuentoSobreTotal);
-            
+
             this.ventaEnCurso = false;
-            this.setVisible(false);
+
+            // Leer la venta recién guardada (con su id) para mostrarla como en el histórico
+            Map<String,Object> ventaGuardada = null;
+            try {
+                ventaGuardada = dbVentas.findByHash(hash);
+            } catch (Exception e) {
+                MinistoreDesktop.log.err("La venta se guardó pero no se pudo leer para mostrarla", e);
+            }
+            if (ventaGuardada == null) {
+                this.setVisible(false);
+            }
 
             JOptionPane.showMessageDialog(this, "Venta finalizada exitosamente");
+            return ventaGuardada;
 
-            
         }catch(Throwable err){
             JOptionPane.showMessageDialog(this, "Error: "+err.getMessage());
             MinistoreDesktop.log.err("Error al finalizar la compra", err);
             err.printStackTrace();
         }
-        
+        return null;
     }
     
     
@@ -1442,9 +1449,15 @@ public class PanelVenta extends javax.swing.JPanel {
         btAbortarVenta.setEnabled(false);
         MinistoreDesktop.runInThread("Procesando venta...",()->{
             try{
-                finalizarVenta();
+                Map<String,Object> venta = finalizarVenta();
+                if (venta != null) {
+                    // Mostrar la venta finalizada (con su número de recibo) lista para imprimir
+                    PanelVenta.this.parent.mostrarVentaFinalizada(venta);
+                }
                 PanelVenta.this.parent.lightRefresh();
-            }catch(Throwable err){}
+            }catch(Throwable err){
+                MinistoreDesktop.log.err("Error al mostrar la venta finalizada", err);
+            }
             btFinalizar.setEnabled(true);
             btAbortarVenta.setEnabled(true);
         });

@@ -270,6 +270,16 @@ public class PanelVentas extends javax.swing.JPanel implements PanelInterface {
     }
 
 
+    /**
+     * Muestra una venta recién finalizada de la misma forma que al elegirla en
+     * el histórico, para poder imprimirla con su número de recibo.
+     */
+    public void mostrarVentaFinalizada(Map<String,Object> info){
+        this.panelVenta1.mostrarVenta(info);
+        this.lTituloVenta.setText(new Venta(info).toString().replace("<br/>",""));
+        this.panelVenta1.setVisible(true);
+    }
+
     public void lightRefresh(){
         MinistoreDesktop.runInThread("Actualizando datos...",()->{
             this.panelVenta1.refresh();
