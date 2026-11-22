@@ -162,6 +162,7 @@ INSERT INTO config(nombre, valor) VALUES
 ('app.product.code.starts', '7001'),
 ('app.ui.font.size', '13'),
 ('app.print.font.size', '10'),
+('app.ruta.imagen.producto', ''),
 ('app.invoice.header', 'MINI STORE\n<ubicacion>\n* Comprobante *\nCliente: ${nit_cliente} - ${nombre_cliente}\nAsesor: ${asesor}\nFecha y hora: ${fecha_y_hora}\n'),
 ('app.invoice.footer', ' ¡Ha sido un placer atenderle! ')
 [GO]

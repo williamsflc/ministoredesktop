@@ -1,9 +1,16 @@
 package com.lasopro.ministore.desktop;
 
 import com.lasopro.ministore.util.Resources;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
 import java.util.Map;
+import javax.swing.BorderFactory;
 import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JTextField;
+import javax.swing.SwingConstants;
 
 /**
  *
@@ -13,14 +20,46 @@ public class DialogVentaDetalle extends javax.swing.JDialog {
     
     private static DialogVentaDetalle me = null;
     private Map<String,Object> info;
+
+    /** Tamaño máximo de la imagen; las imágenes no se agrandan, solo se reducen. */
+    private static final int IMAGEN_MAX_WIDTH = 360;
+    private static final int IMAGEN_MAX_HEIGHT = 360;
+    private JPanel panelImagen;
+    private JLabel lImagen;
+
     /**
      * Creates new form DialogVentaDetalle
      */
     private DialogVentaDetalle(java.awt.Frame parent, boolean modal) {
         super(parent, modal);
         initComponents();
+        setupPanelImagen();
         this.setDefaultCloseOperation(JDialog.HIDE_ON_CLOSE);
         this.setLocationByPlatform(true);
+    }
+
+    /**
+     * Agrega a la derecha del formulario el espacio para la imagen del producto.
+     * Se hace fuera de initComponents para no interferir con el editor de NetBeans.
+     */
+    private void setupPanelImagen() {
+        lImagen = new JLabel();
+        lImagen.setHorizontalAlignment(SwingConstants.CENTER);
+        lImagen.setVerticalAlignment(SwingConstants.CENTER);
+        lImagen.setPreferredSize(new Dimension(IMAGEN_MAX_WIDTH, IMAGEN_MAX_HEIGHT));
+
+        panelImagen = new JPanel(new BorderLayout());
+        panelImagen.setBackground(Color.WHITE);
+        panelImagen.setBorder(BorderFactory.createEmptyBorder(12, 0, 12, 16));
+        panelImagen.add(lImagen, BorderLayout.CENTER);
+        panelImagen.setVisible(false);
+
+        getContentPane().removeAll();
+        getContentPane().setLayout(new BorderLayout());
+        getContentPane().setBackground(Color.WHITE);
+        getContentPane().add(jPanel1, BorderLayout.CENTER);
+        getContentPane().add(panelImagen, BorderLayout.EAST);
+        pack();
     }
     
     
@@ -53,7 +92,12 @@ public class DialogVentaDetalle extends javax.swing.JDialog {
         me.tCantidad.setEditable(editable);
         me.tDescuento.setEditable(editable && Resources.p("desc.x.venta.y.prod").equalsIgnoreCase("Habilitado"));
         me.bAceptar.setEnabled(editable);
-        
+
+        Object codigo = info.get("codigo");
+        me.panelImagen.setVisible(ProductImageLoader.load(me.lImagen,
+                codigo == null ? null : codigo.toString(), IMAGEN_MAX_WIDTH, IMAGEN_MAX_HEIGHT));
+        me.pack();
+
         me.setVisible(true);
         
         

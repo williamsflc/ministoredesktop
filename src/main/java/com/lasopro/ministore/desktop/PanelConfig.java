@@ -38,6 +38,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
     private static final String KEY_INVOICE_FOOTER = "app.invoice.footer";
     private static final String KEY_UI_FONT_SIZE = "app.ui.font.size";
     private static final String KEY_PRINT_FONT_SIZE = "app.print.font.size";
+    private static final String KEY_RUTA_IMAGEN_PRODUCTO = "app.ruta.imagen.producto";
 
     private Config db;
     private JFileChooser fileChooser;
@@ -54,6 +55,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
     private JTextArea tInvoiceFooter;
     private JTextField tUiFontSize;
     private JTextField tPrintFontSize;
+    private JTextField tRutaImagenProducto;
 
     public PanelConfig() {
         initComponents();
@@ -82,6 +84,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
         tInvoiceFooter.setText(config.getOrDefault(KEY_INVOICE_FOOTER, ""));
         tUiFontSize.setText(config.getOrDefault(KEY_UI_FONT_SIZE, "13"));
         tPrintFontSize.setText(config.getOrDefault(KEY_PRINT_FONT_SIZE, ""));
+        tRutaImagenProducto.setText(config.getOrDefault(KEY_RUTA_IMAGEN_PRODUCTO, ""));
     }
 
     private String normalizarEstado(String value) {
@@ -160,6 +163,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
             values.put(KEY_INVOICE_FOOTER, tInvoiceFooter.getText());
             values.put(KEY_UI_FONT_SIZE, tUiFontSize.getText().trim());
             values.put(KEY_PRINT_FONT_SIZE, tPrintFontSize.getText().trim());
+            values.put(KEY_RUTA_IMAGEN_PRODUCTO, tRutaImagenProducto.getText().trim());
 
             db.updateAll(values);
             Resources.reload();
@@ -203,6 +207,8 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
         tInvoiceFooter.setWrapStyleWord(true);
         tUiFontSize = new JTextField(10);
         tPrintFontSize = new JTextField(10);
+        tRutaImagenProducto = new JTextField(40);
+        tRutaImagenProducto.setToolTipText("Ruta web (http://dominio/imagenes/) o carpeta local (C:/imagenes). Se buscará <ruta>/CODIGO.png, .jpg o .jpeg");
 
         JButton btLogo = new JButton("...");
         btLogo.setToolTipText("Seleccionar archivo");
@@ -226,6 +232,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
         addField(form, gbc, row++, "Pie de comprobante:", new JScrollPane(tInvoiceFooter));
         addField(form, gbc, row++, "Tamaño de fuente de la interfaz:", tUiFontSize);
         addField(form, gbc, row++, "Tamaño de fuente para impresión:", tPrintFontSize);
+        addField(form, gbc, row++, "Ruta imagenes productos:", tRutaImagenProducto);
 
         gbc.gridx = 1;
         gbc.gridy = row;

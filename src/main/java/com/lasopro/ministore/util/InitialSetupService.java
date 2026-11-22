@@ -157,7 +157,8 @@ public final class InitialSetupService {
         Resources.reload();
     }
 
-    public void saveApplicationConfiguration(String appName, String logo, String invoiceHeader) {
+    public void saveApplicationConfiguration(String appName, String logo, String invoiceHeader,
+            String rutaImagenProducto) {
         if (appName == null || appName.isBlank()) {
             throw new IllegalArgumentException("El nombre de la aplicación es obligatorio.");
         }
@@ -171,6 +172,7 @@ public final class InitialSetupService {
         values.put("app.name", appName.trim());
         values.put("app.logo", logo.trim());
         values.put("app.invoice.header", invoiceHeader.trim());
+        values.put("app.ruta.imagen.producto", rutaImagenProducto == null ? "" : rutaImagenProducto.trim());
         new Config().updateAll(values);
         Resources.reload();
     }

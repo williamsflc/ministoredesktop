@@ -162,6 +162,7 @@ INTO config(nombre, valor) VALUES ('app.product.code.prefix', 'M')
 INTO config(nombre, valor) VALUES ('app.product.code.starts', '7001')
 INTO config(nombre, valor) VALUES ('app.ui.font.size', '13')
 INTO config(nombre, valor) VALUES ('app.print.font.size', '10')
+INTO config(nombre, valor) VALUES ('app.ruta.imagen.producto', '')
 INTO config(nombre, valor) VALUES ('app.invoice.header', 'MINI STORE
 <ubicacion>
 * Comprobante *

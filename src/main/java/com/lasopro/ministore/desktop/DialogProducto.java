@@ -19,6 +19,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.SwingConstants;
 
 /**
  *
@@ -40,6 +41,10 @@ public class DialogProducto extends javax.swing.JDialog {
     private JPanel panelDerecho;
     private javax.swing.JButton btToggleHistorial;
     private boolean panelDerechoVisible;
+    private JPanel panelImagen;
+    private JLabel lImagen;
+    private static final int IMAGEN_MAX_WIDTH = 220;
+    private static final int IMAGEN_MAX_HEIGHT = 160;
 
     public static final int UPDATED=1;
     public static final int INSERTED=2;
@@ -215,7 +220,7 @@ public class DialogProducto extends javax.swing.JDialog {
         }
         this.cbEstado.setSelectedItem(info.get("activo"));
         
-
+        cargarImagen(this.tCodigo.getText());
         resetPanelDerecho();
         this.setVisible(true);
         return result;
@@ -239,6 +244,7 @@ public class DialogProducto extends javax.swing.JDialog {
         this.bAceptar.setText("Agregar");
         this.bEliminar.setVisible(false);
         cargarPanelesInfo(null);
+        cargarImagen(null);
         resetPanelDerecho();
         this.setVisible(true);
         return result;
@@ -299,11 +305,36 @@ public class DialogProducto extends javax.swing.JDialog {
         panelDerecho.add(panelVentas);
         panelDerecho.setVisible(false);
 
+        lImagen = new JLabel();
+        lImagen.setHorizontalAlignment(SwingConstants.CENTER);
+        lImagen.setVerticalAlignment(SwingConstants.CENTER);
+        lImagen.setPreferredSize(new Dimension(IMAGEN_MAX_WIDTH, IMAGEN_MAX_HEIGHT));
+
+        panelImagen = new JPanel(new BorderLayout());
+        panelImagen.setBackground(java.awt.Color.WHITE);
+        panelImagen.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 8, 0, 8));
+        panelImagen.add(lImagen, BorderLayout.CENTER);
+        panelImagen.setVisible(false);
+
+        JPanel panelIzquierdo = new JPanel(new BorderLayout());
+        panelIzquierdo.setBackground(java.awt.Color.WHITE);
+        panelIzquierdo.add(panelImagen, BorderLayout.NORTH);
+        panelIzquierdo.add(jPanel1, BorderLayout.CENTER);
+
         getContentPane().removeAll();
         getContentPane().setLayout(new BorderLayout(12, 0));
-        getContentPane().add(jPanel1, BorderLayout.CENTER);
+        getContentPane().add(panelIzquierdo, BorderLayout.CENTER);
         getContentPane().add(panelDerecho, BorderLayout.EAST);
         pack();
+    }
+
+    /**
+     * Carga la imagen del producto de forma asíncrona (ver ProductImageLoader).
+     * Si la ruta de imágenes no está configurada o no hay código, el espacio de
+     * la imagen se oculta.
+     */
+    private void cargarImagen(String codigo) {
+        panelImagen.setVisible(ProductImageLoader.load(lImagen, codigo, IMAGEN_MAX_WIDTH, IMAGEN_MAX_HEIGHT));
     }
 
     private void cargarPanelesInfo(Integer productoId) {

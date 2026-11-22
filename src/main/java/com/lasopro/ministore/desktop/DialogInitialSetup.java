@@ -67,6 +67,7 @@ public final class DialogInitialSetup extends JDialog {
     private final JTextField appName = new JTextField("MiniStore", 32);
     private final JTextField appLogo = new JTextField("res/logo.png", 32);
     private final JTextArea invoiceHeader = new JTextArea(8, 34);
+    private final JTextField rutaImagenProducto = new JTextField(32);
 
     private final JTextField adminUser = new JTextField(28);
     private final JPasswordField adminPassword = new JPasswordField(28);
@@ -190,6 +191,8 @@ public final class DialogInitialSetup extends JDialog {
         invoiceHeader.setLineWrap(true);
         invoiceHeader.setWrapStyleWord(true);
         addRow(panel, 2, "Encabezado de factura", new JScrollPane(invoiceHeader));
+        rutaImagenProducto.setToolTipText("Opcional. Ruta web (http://...) o carpeta local donde están las imágenes CODIGO.png / .jpg / .jpeg");
+        addRow(panel, 3, "Ruta imagenes productos", rutaImagenProducto);
         return panel;
     }
 
@@ -240,7 +243,8 @@ public final class DialogInitialSetup extends JDialog {
                 case 0 -> configureDatabase();
                 case 1 -> {
                     service.saveApplicationConfiguration(
-                            appName.getText(), appLogo.getText(), invoiceHeader.getText());
+                            appName.getText(), appLogo.getText(), invoiceHeader.getText(),
+                            rutaImagenProducto.getText());
                     step++;
                     updateStep();
                 }
@@ -372,6 +376,7 @@ public final class DialogInitialSetup extends JDialog {
         appName.setText(valueOrDefault(Resources.p("app.name"), "MiniStore"));
         appLogo.setText(valueOrDefault(Resources.p("app.logo"), "res/logo.png"));
         invoiceHeader.setText(valueOrDefault(Resources.p("app.invoice.header"), "MINI STORE\n"));
+        rutaImagenProducto.setText(valueOrEmpty(Resources.p("app.ruta.imagen.producto")));
     }
 
     private void updateDatabaseMode() {

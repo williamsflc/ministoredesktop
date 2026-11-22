@@ -187,6 +187,7 @@ INSERT INTO config(nombre, valor) VALUES
 ('app.product.code.starts', '7001'),
 ('app.ui.font.size',        '13'),
 ('app.print.font.size',     '10'),
+('app.ruta.imagen.producto', ''),
 ('app.invoice.header',      'MINI STORE
 <ubicacion>
 * Comprobante *

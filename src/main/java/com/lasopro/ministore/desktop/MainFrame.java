@@ -48,6 +48,7 @@ public class MainFrame extends javax.swing.JFrame {
     private Timer loadingTimer;
     private final SpinnerIcon loadingIcon = new SpinnerIcon();
     private Map<String,PanelInterface> panelMap;
+    private Map<String,Boolean> panelStarted;
     private PanelInterface currentPanel;
     
     
@@ -61,6 +62,7 @@ public class MainFrame extends javax.swing.JFrame {
         configurarIconosNavegacion();
         this.panelMap = new HashMap<>();
         this.lbTopMessage.setText(Resources.p("app.name"));        
+        this.setTitle(Resources.p("app.name"));
         panelvisible.setLayout(new BoxLayout(panelvisible,BoxLayout.Y_AXIS));
         iniciarHora();
         configurarLabelUsuario();
@@ -114,9 +116,15 @@ public class MainFrame extends javax.swing.JFrame {
                 }
             }
         }
+
         currentPanel = panel;
-        panelMap.put(name, panel);
-        refreshPanel(name);
+        
+        //Ya no refrescamos cada vez que aparezca el panel
+        if(panelMap.get(name) == null){
+            panelMap.put(name, panel);
+            refreshPanel(name);
+        }
+        
         this.panelvisible.removeAll();
         this.panelvisible.add((JComponent)panel);
         this.panelvisible.repaint();
