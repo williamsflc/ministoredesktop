@@ -159,8 +159,8 @@ public class Productos {
         String sql = """
                      INSERT INTO productos 
                        (codigo, codigo_proveedor, nombre, descripcion, marca, precio_compra, precio_venta, stock, proveedor_id, 
-                        categoria_id, activo, fecha_creacion, usuario_creo,min_stock) 
-                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        categoria_id, activo, fecha_creacion, usuario_creo,min_stock, fecha_vencimiento) 
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """;
         
         //Validaciones
@@ -175,7 +175,7 @@ public class Productos {
             throw new RuntimeException(validationErrors.toString().trim());
         }
         
-        Object[] params = new Object[14];
+        Object[] params = new Object[15];
         params[0] = productInfo.get("codigo");
         params[1] = emptyToNull(productInfo.get("codigo_proveedor"));
         params[2] = productInfo.get("nombre");
@@ -190,6 +190,7 @@ public class Productos {
         params[11]= new Date(Calendar.getInstance().getTimeInMillis());
         params[12]= MinistoreDesktop.getCurrentUser().getId();
         params[13]= productInfo.get("min_stock");
+        params[14]= productInfo.get("fecha_vencimiento");
         
         db.execute(Resources.getDsName(), sql, params);
     }
@@ -241,6 +242,12 @@ public class Productos {
     
     
     
+    /** @param tipo B (bien) o S (servicio): así se declara en la factura electrónica */
+    public void setBienServicio(Integer id, String tipo){
+        db.execute(Resources.getDsName(), "UPDATE productos SET bien_servicio = ? WHERE id = ?", tipo, id);
+    }
+
+
     public void update(Map<String,Object> productInfo){
         
         String sql = """
@@ -258,11 +265,12 @@ public class Productos {
                         activo             = ?, 
                         fecha_modificacion = ?, 
                         usuario_modifico   = ?,
-                        min_stock          = ?
+                        min_stock          = ?,
+                        fecha_vencimiento  = ?
                     WHERE id = ?
                     """;
         
-        Object[] params = new Object[15];
+        Object[] params = new Object[16];
         params[0]  = productInfo.get("codigo");
         params[1]  = emptyToNull(productInfo.get("codigo_proveedor"));
         params[2]  = productInfo.get("nombre");
@@ -277,13 +285,25 @@ public class Productos {
         params[11] = new Date(Calendar.getInstance().getTimeInMillis());
         params[12] = MinistoreDesktop.getCurrentUser().getId();
         params[13] = productInfo.get("min_stock");
-        params[14] = productInfo.get("id");
+        params[14] = productInfo.get("fecha_vencimiento");
+        params[15] = productInfo.get("id");
         
         db.execute(Resources.getDsName(), sql, params);
         
     }
    
     
+    public boolean tieneVentas(Integer id) {
+        return db.count(Resources.getDsName(), "venta_detalle", "producto_id = " + id) > 0;
+    }
+
+    /** Deja de ofrecerse en ventas, pero conserva sus ventas y su historial. */
+    public void desactivar(Integer id) {
+        db.execute(Resources.getDsName(),
+                "UPDATE productos SET activo = 'Inactivo', fecha_modificacion = ?, usuario_modifico = ? WHERE id = ?",
+                new Date(Calendar.getInstance().getTimeInMillis()), MinistoreDesktop.getCurrentUser().getId(), id);
+    }
+
     public void delete(Integer id){
         String sql = "delete from productos where id = ?";
         db.execute(Resources.getDsName(), sql, id);

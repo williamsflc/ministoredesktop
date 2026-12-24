@@ -30,11 +30,26 @@ public class Calc extends javax.swing.JDialog {
     public Calc(java.awt.Frame parent, boolean modal) {
         super(parent, modal);
         initComponents();
+        aplicarEstilo();
         agregarEventos();
         agregarTeclado();
         
     }
     
+    private void aplicarEstilo() {
+        Estilos.normalizar(panel);
+        for (java.awt.Component c : panel.getComponents()) {
+            if (c instanceof javax.swing.JButton b) {
+                Estilos.estilo(b, "font:+12");
+            }
+        }
+        Estilos.principal(bIgual);
+        Estilos.estilo(bIgual, bIgual.getClientProperty("FlatLaf.style") + " +12");
+        Estilos.estilo(inputText, "font:bold +21");
+        Estilos.estilo(loper, "font:+3");
+        jTextArea1.setFont(new java.awt.Font(Estilos.FUENTE_FIJA, java.awt.Font.PLAIN, 14));
+    }
+
      // =========================
     // LÓGICA
     // =========================

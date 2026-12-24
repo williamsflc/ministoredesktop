@@ -5,13 +5,18 @@ import com.lasopro.ministore.db.Productos;
 import com.lasopro.ministore.db.Proveedores;
 import com.lasopro.ministore.util.Util;
 import java.awt.BorderLayout;
+import java.time.LocalDate;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
+import javax.swing.JTable;
+import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableModel;
 
 /**
  *
@@ -20,24 +25,59 @@ import javax.swing.border.EmptyBorder;
 public class DialogHistoricoInventario extends JDialog {
 
     private static DialogHistoricoInventario me;
-    private final JTextArea textArea;
+    private final DefaultTableModel modelo;
+    private final JLabel lTotal = new JLabel();
 
     public DialogHistoricoInventario(java.awt.Frame parent) {
         super(parent, true);
         setTitle("Historial de cambios de inventario");
         setDefaultCloseOperation(JDialog.HIDE_ON_CLOSE);
-        setBackground(java.awt.Color.WHITE);
 
-        textArea = new JTextArea();
-        textArea.setEditable(false);
-        textArea.setFont(new java.awt.Font("Monospaced", java.awt.Font.PLAIN, 12));
-        textArea.setBorder(new EmptyBorder(8, 8, 8, 8));
+        modelo = new DefaultTableModel(new Object[]{"Fecha", "Producto", "Proveedor", "No. de pedido",
+            "Fecha de pedido", "Stock actual", "Nuevo stock", "Acción", "Usuario"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
 
-        JScrollPane scroll = new JScrollPane(textArea);
-        getContentPane().setLayout(new BorderLayout());
-        getContentPane().add(scroll, BorderLayout.CENTER);
-        setSize(1100, 420);
+            @Override
+            public Class<?> getColumnClass(int column) {
+                return switch (column) {
+                    case 0 -> Date.class;
+                    case 4 -> LocalDate.class;
+                    case 5, 6 -> Double.class;
+                    default -> String.class;
+                };
+            }
+        };
+        JTable tabla = new JTable(modelo);
+        tabla.setAutoCreateRowSorter(true);
+        Estilos.tabla(tabla);
+        Estilos.anchos(tabla, 125, 250, 150, 115, 130, 100, 105, 130, 85);
+        tabla.setDefaultRenderer(Date.class, new Estilos.CeldaFecha());
+        tabla.setDefaultRenderer(LocalDate.class, new Estilos.CeldaFecha());
+        tabla.setDefaultRenderer(Double.class, new Estilos.CeldaNumero());
+        tabla.getColumnModel().getColumn(7).setCellRenderer(new Estilos.CeldaEtiqueta(SwingConstants.LEFT,
+                (e, v) -> e.mostrar((String) v[0],
+                        "Nuevo producto".equals(v[0]) ? Estilos.Tono.INFO
+                        : "Ingreso de pedido".equals(v[0]) ? Estilos.Tono.EXITO : Estilos.Tono.NEUTRO)));
+
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.setBorder(new EmptyBorder(Estilos.MARGEN, Estilos.MARGEN, Estilos.MARGEN, Estilos.MARGEN));
+        panel.add(new JScrollPane(tabla), BorderLayout.CENTER);
+        panel.add(lTotal, BorderLayout.SOUTH);
+        setContentPane(panel);
+        setSize(1200, 460);
         setLocationByPlatform(true);
+    }
+
+    private static String textoAccion(Object accion) {
+        return switch (accion == null ? "" : accion.toString()) {
+            case "CAMBIO_STOCK" -> "Cambio de stock";
+            case "INGRESO_PEDIDO" -> "Ingreso de pedido";
+            case "NUEVO_PRODUCTO" -> "Nuevo producto";
+            default -> accion == null ? "" : accion.toString();
+        };
     }
 
     public static DialogHistoricoInventario getInst() {
@@ -52,17 +92,7 @@ public class DialogHistoricoInventario extends JDialog {
         List<Map<String, Object>> proveedores = (new Proveedores()).list(1, 500).getData();
         List<Map<String, Object>> productos = (new Productos()).list(1, 50000).getData();
 
-        StringBuilder sb = new StringBuilder();
-        sb.append(Util.rpad("Fecha", 20, ' '));
-        sb.append(Util.rpad("Producto", 30, ' '));
-        sb.append(Util.rpad("Proveedor", 20, ' '));
-        sb.append(Util.rpad("Num. pedido", 14, ' '));
-        sb.append(Util.rpad("Stock act.", 12, ' '));
-        sb.append(Util.rpad("Nuevo stock", 12, ' '));
-        sb.append(Util.rpad("Accion", 16, ' '));
-        sb.append("Usuario\n");
-        sb.append("-".repeat(150)).append("\n");
-
+        modelo.setRowCount(0);
         for (Map<String, Object> registro : registros) {
             String proveedor = "";
             Object proveedorId = registro.get("proveedor_id");
@@ -75,23 +105,20 @@ public class DialogHistoricoInventario extends JDialog {
                 }
             }
             String producto = findNombreProducto(productos, registro.get("producto_id"));
-            sb.append(Util.rpad(Util.dateToLocaleString((Date)registro.get("fecha")), 20, ' '));
-            sb.append(Util.rpad(producto, 30, ' '));
-            sb.append(Util.rpad(proveedor, 20, ' '));
-            sb.append(Util.rpad(registro.get("numero_pedido") == null ? "" : "" + registro.get("numero_pedido"), 14, ' '));
-            sb.append(Util.rpad(formatStock(registro.get("stock_actual")), 12, ' '));
-            sb.append(Util.rpad(formatStock(registro.get("nuevo_stock")), 12, ' '));
-            sb.append(Util.rpad(registro.get("accion") == null ? "" : "" + registro.get("accion"), 16, ' '));
-            sb.append(registro.get("user") == null ? "" : registro.get("user"));
-            sb.append("\n");
+            modelo.addRow(new Object[]{
+                registro.get("fecha"),
+                producto,
+                proveedor,
+                registro.get("numero_pedido"),
+                Util.parseFecha(Util.formatFecha(registro.get("fecha_pedido"))),
+                numero(registro.get("stock_actual")),
+                numero(registro.get("nuevo_stock")),
+                textoAccion(registro.get("accion")),
+                registro.get("user")
+            });
         }
 
-        if (registros.isEmpty()) {
-            sb.append("\nNo hay registros en el historial.\n");
-        }
-
-        textArea.setText(sb.toString());
-        textArea.setCaretPosition(0);
+        lTotal.setText(registros.isEmpty() ? "No hay registros en el historial." : registros.size() + " registros");
     }
 
     public void showDialog() {
@@ -99,15 +126,8 @@ public class DialogHistoricoInventario extends JDialog {
         setVisible(true);
     }
 
-    private static String formatStock(Object value) {
-        if (value == null) {
-            return "";
-        }
-        double d = ((Number) value).doubleValue();
-        if (d == Math.floor(d)) {
-            return String.valueOf((long) d);
-        }
-        return String.valueOf(d);
+    private static Double numero(Object value) {
+        return value == null ? null : ((Number) value).doubleValue();
     }
 
     private static String findNombreProducto(List<Map<String, Object>> productos, Object productoId) {

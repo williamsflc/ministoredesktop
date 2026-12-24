@@ -1,22 +1,22 @@
 package com.lasopro.ministore.desktop;
 
 import java.awt.BasicStroke;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
 import javax.swing.Icon;
+import javax.swing.JToggleButton;
 
 final class NavigationIcon implements Icon {
 
     enum Type {
-        INVENTORY, SALES, SUPPLIERS, CATEGORIES, CLIENTS, REPORTS, USERS, PROFILE, CONFIG
+        INVENTORY, SALES, SUPPLIERS, CATEGORIES, CLIENTS, REPORTS, USERS, PROFILE, CONFIG,
+        CALCULATOR, EXIT, REFRESH, ADD, PREVIOUS, NEXT, HOME, CALENDAR
     }
 
     private static final int SIZE = 18;
-    private static final Color COLOR = new Color(35, 55, 75);
     private final Type type;
 
     NavigationIcon(Type type) {
@@ -27,7 +27,9 @@ final class NavigationIcon implements Icon {
     public void paintIcon(Component component, Graphics graphics, int x, int y) {
         Graphics2D g = (Graphics2D) graphics.create();
         g.translate(x, y);
-        g.setColor(COLOR);
+        boolean seleccionado = component instanceof JToggleButton b && b.isSelected();
+        g.setColor(!component.isEnabled() ? Estilos.BORDE
+                : seleccionado ? Estilos.FONDO : component.getForeground());
         g.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
@@ -41,6 +43,26 @@ final class NavigationIcon implements Icon {
             case USERS -> paintUsers(g);
             case PROFILE -> paintProfile(g);
             case CONFIG -> paintConfig(g);
+            case CALCULATOR -> paintCalculator(g);
+            case EXIT -> paintExit(g);
+            case REFRESH -> paintRefresh(g);
+            case ADD -> { g.drawLine(9, 3, 9, 15); g.drawLine(3, 9, 15, 9); }
+            case PREVIOUS -> { g.drawLine(11, 4, 6, 9); g.drawLine(6, 9, 11, 14); }
+            case NEXT -> { g.drawLine(7, 4, 12, 9); g.drawLine(12, 9, 7, 14); }
+            case HOME -> {
+                g.drawPolyline(new int[]{1, 9, 17}, new int[]{9, 2, 9}, 3);
+                g.drawPolyline(new int[]{4, 4, 14, 14}, new int[]{8, 16, 16, 8}, 4);
+                g.drawRect(8, 11, 3, 5);
+            }
+            case CALENDAR -> {
+                g.drawRoundRect(2, 3, 14, 13, 3, 3);
+                g.drawLine(2, 7, 16, 7);
+                g.drawLine(6, 1, 6, 4);
+                g.drawLine(12, 1, 12, 4);
+                g.fillOval(5, 10, 2, 2);
+                g.fillOval(8, 10, 2, 2);
+                g.fillOval(11, 10, 2, 2);
+            }
         }
         g.dispose();
     }
@@ -130,6 +152,31 @@ final class NavigationIcon implements Icon {
             int y2 = (int) Math.round(9 + Math.sin(angle) * 7);
             g.drawLine(x1, y1, x2, y2);
         }
+    }
+
+    private void paintCalculator(Graphics2D g) {
+        g.drawRoundRect(3, 1, 12, 16, 3, 3);
+        g.drawLine(6, 5, 12, 5);
+        for (int y = 9; y <= 13; y += 4) {
+            for (int x = 5; x <= 11; x += 3) {
+                g.fillOval(x, y, 2, 2);
+            }
+        }
+    }
+
+    private void paintExit(Graphics2D g) {
+        g.drawLine(8, 2, 3, 2);
+        g.drawLine(3, 2, 3, 16);
+        g.drawLine(3, 16, 8, 16);
+        g.drawLine(7, 9, 16, 9);
+        g.drawLine(12, 5, 16, 9);
+        g.drawLine(12, 13, 16, 9);
+    }
+
+    private void paintRefresh(Graphics2D g) {
+        g.drawArc(3, 3, 12, 12, 40, 280);
+        g.drawLine(14, 2, 14, 6);
+        g.drawLine(14, 6, 10, 6);
     }
 
     @Override

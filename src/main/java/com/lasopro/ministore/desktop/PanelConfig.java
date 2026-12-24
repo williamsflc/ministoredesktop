@@ -1,6 +1,9 @@
 package com.lasopro.ministore.desktop;
 
 import com.lasopro.ministore.db.Config;
+import com.lasopro.ministore.db.FelDocumentos;
+import com.lasopro.ministore.fel.FelConfig;
+import com.lasopro.ministore.fel.FelServicio;
 import com.lasopro.ministore.util.Resources;
 import java.awt.Dimension;
 import java.awt.GridBagConstraints;
@@ -15,6 +18,7 @@ import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
@@ -56,6 +60,13 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
     private JTextField tUiFontSize;
     private JTextField tPrintFontSize;
     private JTextField tRutaImagenProducto;
+    private JComboBox<String> cbFelEmision;
+    private JComboBox<String> cbFelAmbiente;
+    private JTextField tFelNit;
+    private JTextField tFelEstablecimiento;
+    private JPasswordField tFelTokenPruebas;
+    private JPasswordField tFelTokenProduccion;
+    private JPasswordField tFelTokenFel;
 
     public PanelConfig() {
         initComponents();
@@ -65,7 +76,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
 
     @Override
     public final void refresh() {
-        MinistoreDesktop.runInThread("Actualizando configuracion...", () -> {
+        MinistoreDesktop.runInThread("Actualizando configuración...", () -> {
             _refresh();
         });
     }
@@ -85,6 +96,68 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
         tUiFontSize.setText(config.getOrDefault(KEY_UI_FONT_SIZE, "13"));
         tPrintFontSize.setText(config.getOrDefault(KEY_PRINT_FONT_SIZE, ""));
         tRutaImagenProducto.setText(config.getOrDefault(KEY_RUTA_IMAGEN_PRODUCTO, ""));
+        cbFelEmision.setSelectedItem("Habilitado".equalsIgnoreCase(config.get(FelConfig.KEY_EMISION)) ? "Habilitado" : "Inhabilitado");
+        cbFelAmbiente.setSelectedIndex(FelConfig.PRODUCCION.equals(config.get(FelConfig.KEY_AMBIENTE)) ? 1 : 0);
+        tFelNit.setText(config.getOrDefault(FelConfig.KEY_NIT, ""));
+        tFelEstablecimiento.setText(config.getOrDefault(FelConfig.KEY_ESTABLECIMIENTO, "1"));
+        mostrarTokens();
+    }
+
+    /** Los tokens guardados nunca se muestran; solo se indica si existen. */
+    private void mostrarTokens() {
+        for (Map.Entry<String, JPasswordField> e : camposToken().entrySet()) {
+            e.getValue().setText("");
+            Estilos.ayuda(e.getValue(), FelConfig.hayToken(e.getKey()) ? "Guardado. Escriba uno nuevo para reemplazarlo"
+                    : e.getKey().equals(FelConfig.KEY_TOKEN_FEL) ? "Solo si el servicio se lo asignó" : "Sin configurar");
+            e.getValue().repaint();
+        }
+    }
+
+    private Map<String, JPasswordField> camposToken() {
+        return Map.of(FelConfig.KEY_TOKEN_PRUEBAS, tFelTokenPruebas,
+                FelConfig.KEY_TOKEN_PRODUCCION, tFelTokenProduccion,
+                FelConfig.KEY_TOKEN_FEL, tFelTokenFel);
+    }
+
+    private boolean emisionFel() {
+        return "Habilitado".equals(cbFelEmision.getSelectedItem());
+    }
+
+    /** Prueba lo que está guardado, sin emitir ninguna factura. */
+    private void probarFel() {
+        for (JPasswordField t : camposToken().values()) {
+            if (t.getPassword().length > 0) {
+                JOptionPane.showMessageDialog(this, "Guarde la configuración antes de probar la conexión.",
+                        "Probar conexión", JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+        }
+        DialogFel.enSegundoPlano(this, "Probando conexión...", () -> FelServicio.probarConexion(FelConfig.actual()),
+                r -> JOptionPane.showMessageDialog(this, r, "Probar conexión", JOptionPane.INFORMATION_MESSAGE));
+    }
+
+    /** @return false si se decidió no pasar a producción */
+    private boolean confirmarProduccion() {
+        boolean cambia = emisionFel() && cbFelAmbiente.getSelectedIndex() == 1
+                && !(FelConfig.emisionHabilitada() && FelConfig.PRODUCCION.equals(FelConfig.ambienteActual()));
+        return !cambia || JOptionPane.showConfirmDialog(this,
+                "En producción, cada FEL que genere será una factura real ante la SAT.\n¿Desea continuar?",
+                "Pasar a producción", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
+    }
+
+    private void guardarFel() {
+        if (emisionFel()) {
+            new FelDocumentos().prepararBase();
+        }
+        Map<String, String> valores = new HashMap<>();
+        valores.put(FelConfig.KEY_EMISION, (String) cbFelEmision.getSelectedItem());
+        valores.put(FelConfig.KEY_AMBIENTE, cbFelAmbiente.getSelectedIndex() == 1 ? FelConfig.PRODUCCION : FelConfig.PRUEBAS);
+        valores.put(FelConfig.KEY_NIT, com.lasopro.ministore.util.Util.normalizarDocumento(tFelNit.getText()));
+        valores.put(FelConfig.KEY_ESTABLECIMIENTO, tFelEstablecimiento.getText().trim());
+        Map<String, String> tokens = new HashMap<>();
+        camposToken().forEach((clave, campo) -> tokens.put(clave, new String(campo.getPassword())));
+        FelConfig.guardar(valores, tokens);
+        mostrarTokens();
     }
 
     private String normalizarEstado(String value) {
@@ -144,8 +217,25 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
             errors.append(" - El tamaño de fuente para impresión debe ser un valor numérico\n");
         }
 
+        if (!tFelEstablecimiento.getText().trim().matches("\\d{1,6}")) {
+            errors.append(" - El número de establecimiento de FEL debe ser numérico\n");
+        }
+        if (emisionFel()) {
+            boolean produccion = cbFelAmbiente.getSelectedIndex() == 1;
+            if (tFelNit.getText().isBlank()) {
+                errors.append(" - Para habilitar FEL debe indicar el NIT del emisor\n");
+            }
+            if ((produccion ? tFelTokenProduccion : tFelTokenPruebas).getPassword().length == 0
+                    && !FelConfig.hayToken(produccion ? FelConfig.KEY_TOKEN_PRODUCCION : FelConfig.KEY_TOKEN_PRUEBAS)) {
+                errors.append(" - Para habilitar FEL debe indicar el token de ").append(produccion ? "producción" : "pruebas").append("\n");
+            }
+        }
+
         if (!errors.isEmpty()) {
             JOptionPane.showMessageDialog(this, "Errores de validación:\n\n" + errors, "Validación", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        if (!confirmarProduccion()) {
             return;
         }
 
@@ -167,6 +257,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
 
             db.updateAll(values);
             Resources.reload();
+            guardarFel();
             MinistoreDesktop.getMainFrame().refreshAppConfig();
             JOptionPane.showMessageDialog(this, "Configuración guardada correctamente", "Configuración", JOptionPane.INFORMATION_MESSAGE);
         } catch (Throwable err) {
@@ -176,11 +267,11 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
     }
 
     private void initComponents() {
-        setBackground(java.awt.Color.WHITE);
+        setBackground(Estilos.FONDO);
         setLayout(new java.awt.BorderLayout());
 
         JPanel form = new JPanel(new GridBagLayout());
-        form.setBackground(java.awt.Color.WHITE);
+        form.setBackground(Estilos.FONDO);
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(6, 8, 6, 8);
         gbc.anchor = GridBagConstraints.WEST;
@@ -215,7 +306,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
         btLogo.addActionListener(e -> seleccionarLogo());
 
         JPanel logoPanel = new JPanel(new java.awt.BorderLayout(4, 0));
-        logoPanel.setBackground(java.awt.Color.WHITE);
+        logoPanel.setBackground(Estilos.FONDO);
         logoPanel.add(tAppLogo, java.awt.BorderLayout.CENTER);
         logoPanel.add(btLogo, java.awt.BorderLayout.EAST);
 
@@ -223,7 +314,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
         addField(form, gbc, row++, "Nombre de la aplicación:", tAppName);
         addField(form, gbc, row++, "Logo (Seleccione un archivo):", logoPanel);
         addField(form, gbc, row++, "Prefijo de moneda:", tAppCurrency);
-        addField(form, gbc, row++, "Método de autenticación:", tPaymentMethod);
+        addField(form, gbc, row++, "Método de pago:", tPaymentMethod);
         addField(form, gbc, row++, "Prefijo para códigos de nuevos productos:", tProductPrefix);
         addField(form, gbc, row++, "Valor inicial para códigos de nuevos productos:", tProductStarts);
         addField(form, gbc, row++, "Descuento sobre venta total:", cbDescVentaTotal);
@@ -232,13 +323,43 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
         addField(form, gbc, row++, "Pie de comprobante:", new JScrollPane(tInvoiceFooter));
         addField(form, gbc, row++, "Tamaño de fuente de la interfaz:", tUiFontSize);
         addField(form, gbc, row++, "Tamaño de fuente para impresión:", tPrintFontSize);
-        addField(form, gbc, row++, "Ruta imagenes productos:", tRutaImagenProducto);
+        addField(form, gbc, row++, "Ruta de imágenes de productos:", tRutaImagenProducto);
+
+        cbFelEmision = new JComboBox<>(new String[]{"Habilitado", "Inhabilitado"});
+        cbFelEmision.setToolTipText("Al inhabilitarlo no se generan FEL nuevas; las emitidas se pueden consultar y anular");
+        cbFelAmbiente = new JComboBox<>(new String[]{"Pruebas (sin validez fiscal)", "Producción"});
+        tFelNit = new JTextField(20);
+        tFelEstablecimiento = new JTextField(10);
+        tFelTokenPruebas = new JPasswordField(40);
+        tFelTokenProduccion = new JPasswordField(40);
+        tFelTokenFel = new JPasswordField(40);
+        JButton btProbarFel = new JButton("Probar conexión");
+        btProbarFel.addActionListener(e -> probarFel());
+        JLabel tituloFel = new JLabel("Factura electrónica (FEL)");
+        Estilos.estilo(tituloFel, "font:bold +2");
+        tituloFel.setForeground(Estilos.PRIMARIO_OSCURO);
+        gbc.gridx = 0;
+        gbc.gridy = row++;
+        gbc.gridwidth = 2;
+        gbc.insets = new Insets(22, 8, 6, 8);
+        form.add(tituloFel, gbc);
+        gbc.gridwidth = 1;
+        gbc.insets = new Insets(6, 8, 6, 8);
+        addField(form, gbc, row++, "Generar FEL:", cbFelEmision);
+        addField(form, gbc, row++, "Ambiente:", cbFelAmbiente);
+        addField(form, gbc, row++, "NIT del emisor:", tFelNit);
+        addField(form, gbc, row++, "Número de establecimiento:", tFelEstablecimiento);
+        addField(form, gbc, row++, "Token de pruebas:", tFelTokenPruebas);
+        addField(form, gbc, row++, "Token de producción:", tFelTokenProduccion);
+        addField(form, gbc, row++, "token_fel (opcional):", tFelTokenFel);
+        addField(form, gbc, row++, "", Estilos.barra(btProbarFel, null));
 
         gbc.gridx = 1;
         gbc.gridy = row;
         gbc.weightx = 0;
         gbc.anchor = GridBagConstraints.EAST;
         JButton btGuardar = new JButton("Guardar configuración");
+        Estilos.principal(btGuardar);
         btGuardar.addActionListener(e -> guardar());
         form.add(btGuardar, gbc);
 
@@ -249,7 +370,7 @@ public class PanelConfig extends javax.swing.JPanel implements PanelInterface {
         container.add(form);
         JScrollPane scroll = new JScrollPane(container);
         scroll.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 8, 8, 8));
-        scroll.getViewport().setBackground(java.awt.Color.WHITE);
+        scroll.getViewport().setBackground(Estilos.FONDO);
         add(scroll, java.awt.BorderLayout.CENTER);
     }
 

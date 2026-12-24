@@ -1,6 +1,5 @@
 package com.lasopro.ministore.desktop;
 
-import com.formdev.flatlaf.FlatLightLaf;
 import com.lasopro.ministore.util.DBUtils;
 import com.lasopro.ministore.util.Log;
 import com.lasopro.ministore.util.Resources;
@@ -14,12 +13,12 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import javax.imageio.ImageIO;
 import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
 
 /**
  *
@@ -35,7 +34,7 @@ public class MinistoreDesktop {
 
     public static void main(String[] args) throws Exception {
         log = new Log();
-        //FlatLightLaf.setup();
+        Estilos.instalar();
 
         if (Resources.needsInitialSetup()) {
             boolean[] setupCompleted = {false};
@@ -49,14 +48,6 @@ public class MinistoreDesktop {
         }
 
         startStorage();
-        
-        try {
-            UIManager.setLookAndFeel( UIManager.getCrossPlatformLookAndFeelClassName() );
-        } catch( Exception ex ) {
-            System.err.println( "Failed to initialize LaF" );
-        }
-
-        
         
         SwingUtilities.invokeLater(() -> {
             frame = new MainFrame();
@@ -82,8 +73,7 @@ public class MinistoreDesktop {
                 login.setLocationByPlatform(true);
                 MinistoreDesktop.user = login.login();
                 frame.setUsuario(MinistoreDesktop.user);
-                frame.displayPanel("ventas");
-                frame.refreshAll();
+                frame.displayPanel(frame.panelInicial());
             });
             
             boolean fullscreen = Resources.p("app.fullscreen") == null || Resources.p("app.fullscreen").equalsIgnoreCase("true");
@@ -139,8 +129,36 @@ public class MinistoreDesktop {
             db.execute(Resources.getDsName(), sql);
         }else{
             log.info("Las tablas ya existen en el almacenamiento");
+            agregarColumnaFecha("productos", "fecha_vencimiento");
+            agregarColumnaFecha("historico_inventario", "fecha_pedido");
         }
         
+    }
+
+    /**
+     * Agrega una columna DATE opcional a las bases de datos creadas antes de que
+     * existiera. La sentencia es válida en todos los motores soportados.
+     */
+    private static void agregarColumnaFecha(String tabla, String columna) {
+        try (Connection cnn = DBUtils.getConnection(Resources.getDsName());
+                Statement st = cnn.createStatement()) {
+            try {
+                st.executeQuery("SELECT " + columna + " FROM " + tabla + " WHERE 1 = 0").close();
+                return;
+            } catch (SQLException e) {
+                log.info("Se agregará la columna " + tabla + "." + columna);
+            }
+            st.execute("ALTER TABLE " + tabla + " ADD " + columna + " DATE");
+        } catch (SQLException e) {
+            log.err("No se pudo agregar la columna " + tabla + "." + columna, e);
+            JOptionPane.showMessageDialog(
+                frame,
+                "No se pudo agregar la columna '" + columna + "' a la tabla " + tabla + ":\n"
+                    + e.getMessage() + "\n\n"
+                    + "No se podrán guardar cambios en esa tabla hasta que se agregue la columna.",
+                "Error al actualizar la base de datos",
+                JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     public static User getCurrentUser() {

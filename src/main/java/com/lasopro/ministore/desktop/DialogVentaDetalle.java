@@ -2,7 +2,6 @@ package com.lasopro.ministore.desktop;
 
 import com.lasopro.ministore.util.Resources;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Dimension;
 import java.util.Map;
 import javax.swing.BorderFactory;
@@ -33,9 +32,29 @@ public class DialogVentaDetalle extends javax.swing.JDialog {
     private DialogVentaDetalle(java.awt.Frame parent, boolean modal) {
         super(parent, modal);
         initComponents();
+        aplicarEstilo();
         setupPanelImagen();
         this.setDefaultCloseOperation(JDialog.HIDE_ON_CLOSE);
         this.setLocationByPlatform(true);
+    }
+
+    private void aplicarEstilo() {
+        Estilos.normalizar(jPanel1);
+        Estilos.estilo(lNombreProducto, "font:bold +2");
+        Estilos.principal(bAceptar);
+        lPrecio.setText("Precio unitario:");
+        lPrecioConDescuento.setText("Precio con descuento:");
+        tCantidad.setColumns(16);
+        jPanel1.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        JPanel botones = Estilos.barra(null, bCancelar, bAceptar);
+        botones.setBorder(BorderFactory.createEmptyBorder(Estilos.MARGEN, 0, 0, 0));
+        Estilos.formulario(jPanel1,
+                Estilos.fila(lNombreProducto),
+                Estilos.fila(lCantidad, tCantidad),
+                Estilos.fila(lPrecio, tPrecio),
+                Estilos.fila(lDescuento, tDescuento),
+                Estilos.fila(lPrecioConDescuento, tPrecioConDescuento),
+                Estilos.fila(botones));
     }
 
     /**
@@ -49,14 +68,14 @@ public class DialogVentaDetalle extends javax.swing.JDialog {
         lImagen.setPreferredSize(new Dimension(IMAGEN_MAX_WIDTH, IMAGEN_MAX_HEIGHT));
 
         panelImagen = new JPanel(new BorderLayout());
-        panelImagen.setBackground(Color.WHITE);
+        panelImagen.setBackground(Estilos.FONDO);
         panelImagen.setBorder(BorderFactory.createEmptyBorder(12, 0, 12, 16));
         panelImagen.add(lImagen, BorderLayout.CENTER);
         panelImagen.setVisible(false);
 
         getContentPane().removeAll();
         getContentPane().setLayout(new BorderLayout());
-        getContentPane().setBackground(Color.WHITE);
+        getContentPane().setBackground(Estilos.FONDO);
         getContentPane().add(jPanel1, BorderLayout.CENTER);
         getContentPane().add(panelImagen, BorderLayout.EAST);
         pack();

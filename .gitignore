@@ -1,6 +1,7 @@
 /target/
 /data/
 /miniferre/
+/imagenes/
 /res/db.properties
 /res/db.properties.tmp
 *.log

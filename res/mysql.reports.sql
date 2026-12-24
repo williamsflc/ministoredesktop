@@ -4,3 +4,12 @@ from productos
 where stock <= min_stock
   and activo = 'Activo'
 order by 3
+
+
+#REPORTE: Productos próximos a vencer
+select codigo, nombre, marca, fecha_vencimiento, stock, precio_compra
+from productos
+where fecha_vencimiento is not null
+  and fecha_vencimiento between curdate() and date_add(curdate(), interval 6 month)
+  and activo = 'Activo'
+order by fecha_vencimiento, nombre

@@ -25,13 +25,14 @@ public class PanelClientes extends javax.swing.JPanel implements PanelInterface 
      */
     public PanelClientes() {
         initComponents();
+        aplicarEstilo();
          DefaultTableModel model = new DefaultTableModel();
         model.addColumn("Id");
         model.addColumn("Nombre");
         model.addColumn("Documento");
         model.addColumn("Teléfono");
         model.addColumn("E-mail");
-        model.addColumn("Direccion");
+        model.addColumn("Dirección");
         
         
         model.addTableModelListener(e -> {
@@ -63,6 +64,16 @@ public class PanelClientes extends javax.swing.JPanel implements PanelInterface 
     }
     
     
+    private void aplicarEstilo() {
+        Estilos.normalizar(this);
+        Estilos.principal(btAgregar);
+        Estilos.formulario(jPanel2,
+                Estilos.fila(jLabel6, tDocumento), Estilos.fila(jLabel1, tNombre),
+                Estilos.fila(jLabel2, tTelefono), Estilos.fila(jLabel3, tEmail), Estilos.fila(jLabel5, tDireccion),
+                Estilos.fila(Estilos.barra(null, btLimpiar, btAgregar)));
+        Estilos.catalogo(this, jPanel2, 620, jLabel4, tBuscar, btEliminar, jScrollPane1, tabla);
+    }
+
     @Override
     public final void refresh(){
         MinistoreDesktop.runInThread("Actualizando clientes...", () -> {
@@ -79,14 +90,11 @@ public class PanelClientes extends javax.swing.JPanel implements PanelInterface 
             pr = db.search(1, 10000, text);
         }
 
-        DefaultTableModel model = (DefaultTableModel)tabla.getModel();
-        for(int i=model.getRowCount()-1 ; i>=0 ; i--){
-            model.removeRow(i);
+        java.util.List<Object[]> filas = new java.util.ArrayList<>();
+        for (Map<String, Object> p : pr.getData()) {
+            filas.add(new Object[]{ p.get("id"), p.get("nombre"), p.get("documento"), p.get("telefono"), p.get("email"), p.get("direccion")  });
         }
-
-        for(Map<String,Object> p: pr.getData()){
-            model.addRow(new Object[]{ p.get("id"), p.get("nombre"), p.get("documento"), p.get("telefono"), p.get("email"), p.get("direccion")  });
-        }
+        Estilos.llenar(tabla, filas);
     }
     
     
@@ -127,7 +135,7 @@ public class PanelClientes extends javax.swing.JPanel implements PanelInterface 
         setBackground(new java.awt.Color(255, 255, 255));
 
         jPanel2.setBackground(new java.awt.Color(255, 255, 255));
-        jPanel2.setBorder(javax.swing.BorderFactory.createTitledBorder("[+] Agregar nuevo cliente"));
+        jPanel2.setBorder(javax.swing.BorderFactory.createTitledBorder("Agregar nuevo cliente"));
 
         jLabel1.setText("Nombre:");
 
@@ -141,7 +149,7 @@ public class PanelClientes extends javax.swing.JPanel implements PanelInterface 
 
         tEmail.setMinimumSize(new java.awt.Dimension(64, 30));
 
-        jLabel5.setText("Direccion:");
+        jLabel5.setText("Dirección:");
 
         tDireccion.setText("Ciudad");
         tDireccion.setMinimumSize(new java.awt.Dimension(64, 30));
@@ -153,7 +161,7 @@ public class PanelClientes extends javax.swing.JPanel implements PanelInterface 
             }
         });
 
-        btAgregar.setText("+ Agregar");
+        btAgregar.setText("Agregar");
         btAgregar.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 btAgregarActionPerformed(evt);
@@ -337,7 +345,7 @@ public class PanelClientes extends javax.swing.JPanel implements PanelInterface 
 
         int selected = tabla.getSelectedRow();
         if(selected < 0){
-            JOptionPane.showMessageDialog(this, "Debe selecionar un cliente para eliminarlo");
+            JOptionPane.showMessageDialog(this, "Debe seleccionar un cliente para eliminarlo");
             return;
         }
         int res = JOptionPane.showConfirmDialog(this, "¿Desea eliminar el cliente con nombre '"+tabla.getValueAt(selected, 1)+"' ?", "Eliminar cliente", JOptionPane.YES_NO_CANCEL_OPTION);

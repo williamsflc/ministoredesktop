@@ -30,7 +30,7 @@ public class SuggestTextField extends JTextField {
     private static final int THUMB_SIZE = 35;
     /** Variante de alta resolución para pantallas con escala (150 % - 200 %). */
     private static final int THUMB_SIZE_HIDPI = THUMB_SIZE * 2;
-    private static final int ROW_HEIGHT_TEXT = 24;
+    private static final int ROW_HEIGHT_TEXT = 28;
     private static final int ROW_HEIGHT_IMAGE = THUMB_SIZE + 6;
     private static final int MAX_POPUP_HEIGHT_TEXT = 150;
     private static final int MAX_POPUP_HEIGHT_IMAGE = 260;
@@ -44,7 +44,7 @@ public class SuggestTextField extends JTextField {
     /** Marca de "producto sin imagen" en la caché (para no volver a buscarlo). */
     private static final Icon NO_IMAGE = new EmptyIcon(0, null);
     private static final Icon EMPTY_ICON = new EmptyIcon(THUMB_SIZE, null);
-    private static final Icon LOADING_ICON = new EmptyIcon(THUMB_SIZE, new Color(235, 235, 235));
+    private static final Icon LOADING_ICON = new EmptyIcon(THUMB_SIZE, Estilos.NEUTRO_SUAVE);
 
     /** Caché compartida (LRU) de miniaturas por código de producto. */
     private static final Map<String, Icon> THUMB_CACHE = Collections.synchronizedMap(
@@ -96,31 +96,6 @@ public class SuggestTextField extends JTextField {
     public void setValues(List<Map<String, Object>> list) {
         this.values = (list != null) ? list : new ArrayList<>();
         this.values.forEach((m)->{
-            String precio = "";
-            try {
-                precio = Util.formatDecimal(((Number) m.get("precio_venta")).doubleValue());
-            } catch (Exception e) {
-                MinistoreDesktop.log.err("Error con el precio de venta del producto: "+m.get("codigo")+"/"+m.get("nombre"), e);
-            }
-
-            String detalle = Util.lpad((String)m.get("codigo"),15,' ') + " " + m.get("nombre") + " - " + precio;
-
-            try {
-                Double stock = ((Number)m.get("stock")).doubleValue();
-
-                if(stock > 0){
-                    detalle = Util.lpad(stock+"",7,' ') + " | " + detalle;
-                }else{
-                    detalle = "AGOTADO | "+detalle;
-                }
-
-            } catch (Exception e) {
-            }
-
-            if(detalle.length() > 110){
-                detalle = detalle.substring(0, 110);
-            }
-            m.put("detalle1",detalle);
             m.put("normalized",Util.normalize((String)m.get("nombre")+" "+m.get("descripcion") +" "+m.get("codigo")));
         });
 
@@ -130,28 +105,56 @@ public class SuggestTextField extends JTextField {
         suggestionList.setModel(listModel);
         suggestionList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         suggestionList.setFixedCellHeight(ROW_HEIGHT_TEXT);
-        suggestionList.setCellRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value,
-                                                          int index, boolean isSelected, boolean cellHasFocus) {
-                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                setIcon(null);
-                if (value instanceof Map) {
-                    Map<?, ?> m = (Map<?, ?>) value;
-                    setText((String) m.get("detalle1"));
-                    if (imagesEnabled) {
-                        setIcon(iconFor(m.get("codigo")));
-                        setIconTextGap(8);
-                    }
-                }
-                return this;
-            }
-        });
+        suggestionList.setCellRenderer(new FilaProducto());
 
         scroll = new JScrollPane(suggestionList);
         scroll.setBorder(null);
-        popup.setBorder(BorderFactory.createLineBorder(Color.GRAY));
+        popup.setBorder(BorderFactory.createLineBorder(Estilos.BORDE));
         popup.add(scroll);
+    }
+
+    /** Existencias, código, nombre y precio en columnas alineadas. */
+    private final class FilaProducto extends JPanel implements ListCellRenderer<Map<String, Object>> {
+        private final Estilos.Etiqueta stock = new Estilos.Etiqueta();
+        private final JLabel codigo = new JLabel();
+        private final JLabel nombre = new JLabel();
+        private final JLabel precio = new JLabel();
+
+        FilaProducto() {
+            super(new BorderLayout(10, 0));
+            setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+            JPanel izquierda = new JPanel(new BorderLayout(10, 0));
+            izquierda.setOpaque(false);
+            izquierda.add(stock, BorderLayout.WEST);
+            izquierda.add(codigo, BorderLayout.CENTER);
+            add(izquierda, BorderLayout.WEST);
+            add(nombre, BorderLayout.CENTER);
+            add(precio, BorderLayout.EAST);
+            nombre.setIconTextGap(8);
+        }
+
+        @Override
+        public Component getListCellRendererComponent(JList<? extends Map<String, Object>> list,
+                Map<String, Object> m, int index, boolean isSelected, boolean cellHasFocus) {
+            setBackground(isSelected ? list.getSelectionBackground() : list.getBackground());
+            FontMetrics fm = list.getFontMetrics(list.getFont());
+            stock.setPreferredSize(new Dimension(fm.stringWidth("Agotado") + 20, 0));
+            codigo.setPreferredSize(new Dimension(fm.stringWidth("000000000000000"), 0));
+            for (JLabel l : new JLabel[]{stock, codigo, nombre, precio}) {
+                l.setFont(list.getFont());
+            }
+            if (m.get("stock") instanceof Number n) {
+                boolean hay = n.doubleValue() > 0;
+                stock.mostrar(hay ? Estilos.numero(n) : "Agotado", hay ? Estilos.Tono.EXITO : Estilos.Tono.PELIGRO);
+            } else {
+                stock.mostrar("", null);
+            }
+            codigo.setText(String.valueOf(m.get("codigo")));
+            nombre.setText(String.valueOf(m.get("nombre")));
+            nombre.setIcon(imagesEnabled ? iconFor(m.get("codigo")) : null);
+            precio.setText(m.get("precio_venta") instanceof Number n ? Util.formatDecimal(n.doubleValue()) : "");
+            return this;
+        }
     }
 
     private void initListeners() {
@@ -228,6 +231,7 @@ public class SuggestTextField extends JTextField {
 
     private void updateSuggestions() {
         cancelThumbnails();
+        selected = null; // lo elegido antes ya no corresponde al texto
 
         String text = getText();
         if (text == null || text.trim().isEmpty() || text.length() <3) {
@@ -282,12 +286,13 @@ public class SuggestTextField extends JTextField {
     }
 
     private void acceptSelection() {
-        selected = suggestionList.getSelectedValue();
-        if (selected != null) {
+        Map<String, Object> elegido = suggestionList.getSelectedValue();
+        if (elegido != null) {
             cancelThumbnails();
-            setText(String.valueOf(selected.get("codigo")));
+            setText(String.valueOf(elegido.get("codigo")));
+            selected = elegido;
             popup.setVisible(false);
-            fireActionEvent(String.valueOf(selected.get("codigo")));
+            fireActionEvent(String.valueOf(elegido.get("codigo")));
         }
     }
 

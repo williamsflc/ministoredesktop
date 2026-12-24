@@ -22,6 +22,9 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.text.DecimalFormat;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Iterator;
@@ -29,10 +32,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JFileChooser;
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
+import javax.swing.filechooser.FileNameExtensionFilter;
 
 /**
  *
@@ -44,17 +51,61 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
     private DBUtils db;
     private JFileChooser fileChooser;
     private List<Map<String,Object>> lastResult;
+    private final javax.swing.JTextField tDesde = new javax.swing.JTextField(12);
+    private final javax.swing.JTextField tHasta = new javax.swing.JTextField(12);
+    private final javax.swing.JButton btAplicar = new javax.swing.JButton("Aplicar");
+    /** El período escrito a mano se conserva al cambiar de reporte. */
+    private boolean periodoPropio;
+    private int consulta;
+
+    /** {columna:N}: período elegido o, por defecto, los últimos N días; {hasta}: fin del período. */
+    private static final Pattern PERIODO = Pattern.compile("\\{(?:([\\w.]+):(\\d+)|hasta)\\}");
+
+    /** Días inclusivos. */
+    record Periodo(LocalDate desde, LocalDate hasta) {
+        @Override
+        public String toString() {
+            return Util.formatFecha(desde) + " al " + Util.formatFecha(hasta);
+        }
+    }
     
     /**
      * Creates new form PanelReportes
      */
     public PanelReportes() {
         initComponents();
+        aplicarEstilo();
     }
     
     @Override
     public String name() {
         return "reportes";
+    }
+
+    private void aplicarEstilo() {
+        Estilos.normalizar(this);
+        Estilos.principal(jButton1);
+        jButton1.setText("Exportar CSV");
+        for (javax.swing.JTextField t : new javax.swing.JTextField[]{tDesde, tHasta}) {
+            Estilos.ayuda(t, "dd/mm/aaaa");
+            SelectorFecha.instalar(t);
+            t.addActionListener(e -> aplicarPeriodo());
+        }
+        btAplicar.setToolTipText("Con las fechas vacías se usa el período normal del reporte");
+        btAplicar.addActionListener(e -> aplicarPeriodo());
+        habilitarPeriodo(false);
+        jScrollPane1.setBorder(null);
+        jScrollPane1.updateUI();
+        jTextPane1.setBackground(Estilos.FONDO);
+        removeAll();
+        setLayout(new java.awt.BorderLayout(0, Estilos.MARGEN));
+        setBorder(javax.swing.BorderFactory.createEmptyBorder(Estilos.MARGEN, Estilos.MARGEN, Estilos.MARGEN, Estilos.MARGEN));
+        javax.swing.JPanel norte = new javax.swing.JPanel(new java.awt.GridLayout(2, 1, 0, 8));
+        norte.setOpaque(false);
+        norte.add(Estilos.barra(jLabel1, jComboBox1, jButton1));
+        norte.add(Estilos.barra(new javax.swing.JLabel("Desde:"), tDesde, new javax.swing.JLabel("Hasta:"), tHasta, btAplicar, null));
+        add(norte, java.awt.BorderLayout.NORTH);
+        add(jScrollPane1, java.awt.BorderLayout.CENTER);
     }
 
     /**
@@ -127,9 +178,7 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
     }// </editor-fold>//GEN-END:initComponents
 
     private void jComboBox1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jComboBox1ActionPerformed
-        MinistoreDesktop.runInThread("Preparando la información del reporte...",()->{
-            mostrarReporte();
-        });
+        mostrarReporte();
     }//GEN-LAST:event_jComboBox1ActionPerformed
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
@@ -154,8 +203,9 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
 
     public void _refresh() {
         try {
-            reportes = parseReportFile(Resources.p("app.db.type")+".reports.sql");
+            Map<String,String> reportes = parseReportFile(Resources.p("app.db.type")+".reports.sql");
 
+            this.reportes = reportes;
             DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
 
             model.addElement(" - Seleccionar reporte - ");
@@ -163,7 +213,13 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
             for(String k: reportes.keySet()){
                 model.addElement(k);
             }
-            jComboBox1.setModel(model);
+            SwingUtilities.invokeLater(() -> {
+                Object actual = jComboBox1.getSelectedItem();
+                jComboBox1.setModel(model);
+                if (reportes.containsKey(String.valueOf(actual))) {
+                    jComboBox1.setSelectedItem(actual); // vuelve a consultarlo
+                }
+            });
 
         } catch (Exception e) {
             JOptionPane.showMessageDialog(this, "Error al cargar los reportes: "+e.getMessage());
@@ -172,11 +228,93 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
     }
     
     
+    private void habilitarPeriodo(boolean habilitado) {
+        tDesde.setEnabled(habilitado);
+        tHasta.setEnabled(habilitado);
+        btAplicar.setEnabled(habilitado);
+    }
+
+    private void aplicarPeriodo() {
+        periodoPropio = !tDesde.getText().isBlank() || !tHasta.getText().isBlank();
+        mostrarReporte();
+    }
+
+    /** Lee las fechas de la pantalla; las que faltan toman el valor normal del reporte. */
+    private Periodo leerPeriodo(int dias) {
+        LocalDate hoy = LocalDate.now();
+        if (!periodoPropio) {
+            tDesde.setText(Util.formatFecha(hoy.minusDays(dias)));
+            tHasta.setText(Util.formatFecha(hoy));
+        }
+        LocalDate[] fechas = new LocalDate[2];
+        boolean validas = true;
+        for (int i = 0; i < 2; i++) {
+            javax.swing.JTextField t = i == 0 ? tDesde : tHasta;
+            try {
+                fechas[i] = Util.parseFecha(t.getText());
+                Estilos.marcarValido(t, true);
+            } catch (DateTimeParseException e) {
+                Estilos.marcarValido(t, false);
+                validas = false;
+            }
+        }
+        if (!validas) {
+            JOptionPane.showMessageDialog(this, "Escriba las fechas con el formato dd/mm/aaaa", "Período del reporte", JOptionPane.WARNING_MESSAGE);
+            return null;
+        }
+        LocalDate hasta = fechas[1] != null ? fechas[1]
+                : fechas[0] != null && fechas[0].isAfter(hoy) ? fechas[0] : hoy;
+        LocalDate desde = fechas[0] != null ? fechas[0] : hasta.minusDays(dias);
+        if (desde.isAfter(hasta)) {
+            Estilos.marcarValido(tDesde, false);
+            JOptionPane.showMessageDialog(this, "La fecha 'Desde' no puede ser posterior a 'Hasta'", "Período del reporte", JOptionPane.WARNING_MESSAGE);
+            return null;
+        }
+        tDesde.setText(Util.formatFecha(desde));
+        tHasta.setText(Util.formatFecha(hasta));
+        return new Periodo(desde, hasta);
+    }
+
+    /** Sustituye las marcas de período por parámetros, que cada motor interpreta en su formato. */
+    static String prepararConsulta(String query, Periodo periodo, List<Object> parametros) {
+        Date inicio = null;
+        Date fin = null;
+        if (periodo != null) {
+            ZoneId zona = ZoneId.systemDefault();
+            inicio = Date.from(periodo.desde().atStartOfDay(zona).toInstant());
+            fin = Date.from(periodo.hasta().plusDays(1).atStartOfDay(zona).toInstant());
+        }
+        Matcher m = PERIODO.matcher(query);
+        StringBuilder sb = new StringBuilder();
+        while (m.find()) {
+            if (m.group(1) == null) {
+                Date ahora = new Date();
+                m.appendReplacement(sb, "?");
+                parametros.add(fin.before(ahora) ? fin : ahora);
+            } else {
+                m.appendReplacement(sb, "(" + m.group(1) + " >= ? and " + m.group(1) + " < ?)");
+                parametros.add(inicio);
+                parametros.add(fin);
+            }
+        }
+        return m.appendTail(sb).toString();
+    }
+
+    /** Debe llamarse desde el hilo de la interfaz; la consulta se hace en otro hilo. */
     public void mostrarReporte(){
         String titulo = (String)jComboBox1.getSelectedItem();
-        String query = reportes.get(titulo);
+        String query = reportes == null ? null : reportes.get(titulo);
+        int actual = ++consulta;
+        lastResult = null;
         jTextPane1.setText("");
+        Matcher m = PERIODO.matcher(query == null ? "" : query);
+        boolean conPeriodo = m.find();
+        habilitarPeriodo(conPeriodo);
         if(query == null){
+            return;
+        }
+        Periodo periodo = conPeriodo ? leerPeriodo(m.group(2) == null ? 365 : Integer.parseInt(m.group(2))) : null;
+        if(conPeriodo && periodo == null){
             return;
         }
         
@@ -184,22 +322,28 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
             db  = new DBUtils(MinistoreDesktop.log);
         }
         
+        List<Object> parametros = new ArrayList<>();
+        String sql = prepararConsulta(query, periodo, parametros);
         jTextPane1.setText("Cargando datos...");
         
-        try{
-            lastResult = db.queryAsMap("default", query);
-
-            if(lastResult != null  && !lastResult.isEmpty()){
-                String html = toHtmlTable(titulo, lastResult);
-                jTextPane1.setText(html);
-            } else {
-                jTextPane1.setText(toHtmlEmpty(titulo));
+        MinistoreDesktop.runInThread("Preparando la información del reporte...",()->{
+            List<Map<String,Object>> datos = null;
+            String html;
+            try{
+                datos = db.queryAsMap("default", sql, parametros.toArray());
+                html = toHtmlTable(titulo, periodo == null ? null : periodo.toString(), datos);
+            }catch(Throwable err){
+                html = "Se generó un error: "+escapeHtml(err.getMessage()+": "+err.getClass().getName());
             }
-        }catch(Throwable err){
-            jTextPane1.setText("Se genero un error: "+err.getMessage()+": "+err.getClass().getName());
-        }
-            
-        
+            List<Map<String,Object>> resultado = datos;
+            String texto = html;
+            SwingUtilities.invokeLater(() -> {
+                if(actual != consulta) return; // ya se eligió otro reporte
+                lastResult = resultado;
+                jTextPane1.setText(texto);
+                jTextPane1.setCaretPosition(0);
+            });
+        });
     }
     
     
@@ -249,6 +393,30 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
     }
     
     
+    /** @return el archivo donde guardar, o null si se canceló */
+    private File elegirArchivo() {
+        if (fileChooser == null) {
+            fileChooser = new JFileChooser();
+            fileChooser.setFileFilter(new FileNameExtensionFilter("Archivo CSV (*.csv)", "csv"));
+        }
+        String nombre = String.valueOf(jComboBox1.getSelectedItem()).replace("[G]", "").replaceAll("[\\\\/:*?\"<>|]", " ").trim();
+        fileChooser.setSelectedFile(new File(fileChooser.getCurrentDirectory(), nombre + ".csv"));
+        while (fileChooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+            File archivo = conExtension(fileChooser.getSelectedFile());
+            if (!archivo.exists() || JOptionPane.showConfirmDialog(this,
+                    "Ya existe el archivo '" + archivo.getName() + "'. ¿Desea reemplazarlo?",
+                    "Reemplazar archivo", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION) {
+                return archivo;
+            }
+        }
+        return null;
+    }
+
+    static File conExtension(File archivo) {
+        return archivo.getName().toLowerCase().endsWith(".csv") ? archivo
+                : new File(archivo.getParentFile(), archivo.getName() + ".csv");
+    }
+
     public void toCsvFile() {
 
         List<Map<String, Object>> data = lastResult;
@@ -259,12 +427,7 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
         }
         
         
-        if (fileChooser == null) {
-            this.fileChooser = new JFileChooser();
-        }
-        this.fileChooser.showSaveDialog(this);
-
-        File selected = this.fileChooser.getSelectedFile();
+        File selected = elegirArchivo();
 
         if (selected == null) {
             return;
@@ -309,7 +472,7 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
             writer.flush();
             
             
-            JOptionPane.showMessageDialog(this, "Archivo guardado: "+selected.getAbsolutePath(), "Archivo guardado", JOptionPane.INFORMATION_MESSAGE);
+            Aviso.exito("Archivo guardado: "+selected.getAbsolutePath(), null);
 
         } catch (IOException err) {
             JOptionPane.showMessageDialog(this, "Error al generar el archivo: "+err.getMessage(), "Error al generar el archivo", JOptionPane.ERROR_MESSAGE);
@@ -320,10 +483,10 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
     }
     
     
-     public static String toHtmlTable(String title, List<Map<String, Object>> data) {
+    private static String toHtmlTable(String title, String periodo, List<Map<String, Object>> data) {
 
         if (data == null || data.isEmpty()) {
-            return toHtmlEmpty(title);
+            return toHtmlEmpty(title, periodo);
         }
 
         String displayTitle = title.replace("[G]", "").trim();
@@ -332,35 +495,38 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
 
         StringBuilder html = new StringBuilder();
         html.append("<html><head><style>");
-        html.append("body{font-family:Arial,sans-serif;font-size:12px;color:#2c3e50;margin:0;padding:12px;background:#ffffff;}");
-        html.append(".header{background-color:#879aae;color:#ffffff;padding:14px 18px;margin-bottom:10px;}");
+        html.append("body{font-family:Segoe UI,Noto Sans,sans-serif;font-size:12px;color:" + Estilos.hex(Estilos.TEXTO) + ";margin:0;padding:12px;background:#ffffff;}");
+        html.append(".header{background-color:" + Estilos.hex(Estilos.PRIMARIO) + ";color:#ffffff;padding:14px 18px;margin-bottom:10px;}");
         html.append(".header h2{margin:0;font-size:18px;font-weight:bold;}");
-        html.append(".meta{color:#5d6d7e;font-size:11px;margin:0 0 12px 0;padding:0 4px;}");
+        html.append(".meta{color:" + Estilos.hex(Estilos.TEXTO_SUAVE) + ";font-size:11px;margin:0 0 12px 0;padding:0 4px;}");
         html.append("table.data{border-collapse:collapse;width:100%;margin-bottom:16px;}");
-        html.append("table.data th{background-color:#2e5978;color:#ffffff;padding:9px 12px;text-align:left;font-size:11px;text-transform:uppercase;}");
-        html.append("table.data td{padding:7px 12px;border-bottom:1px solid #dde4ea;font-size:12px;}");
-        html.append("table.data tr.even td{background-color:#f4f7fa;}");
-        html.append("table.data tr.total td{font-weight:bold;background-color:#e3ebf3;border-top:2px solid #879aae;border-bottom:none;}");
-        html.append("td.num{text-align:right;font-family:Consolas,monospace;}");
-        html.append(".chart-box{margin-top:8px;padding:14px;background-color:#fafbfc;border:1px solid #dde4ea;}");
-        html.append(".chart-title{font-weight:bold;color:#2e5978;margin-bottom:8px;font-size:13px;}");
+        html.append("table.data th{background-color:" + Estilos.hex(Estilos.PRIMARIO_OSCURO) + ";color:#ffffff;padding:9px 12px;text-align:left;font-size:11px;text-transform:uppercase;}");
+        html.append("table.data td{padding:7px 12px;border-bottom:1px solid " + Estilos.hex(Estilos.BORDE) + ";font-size:12px;}");
+        html.append("table.data tr.even td{background-color:" + Estilos.hex(Estilos.FONDO_ALTERNO) + ";}");
+        html.append("table.data tr.total td{font-weight:bold;background-color:" + Estilos.hex(Estilos.PRIMARIO_SUAVE) + ";border-top:2px solid " + Estilos.hex(Estilos.PRIMARIO) + ";border-bottom:none;}");
+        html.append("td.num{text-align:right;}");
+        html.append(".chart-box{margin-top:8px;padding:14px;background-color:" + Estilos.hex(Estilos.FONDO_ALTERNO) + ";border:1px solid " + Estilos.hex(Estilos.BORDE) + ";}");
+        html.append(".chart-title{font-weight:bold;color:" + Estilos.hex(Estilos.PRIMARIO_OSCURO) + ";margin-bottom:8px;font-size:13px;}");
         html.append("</style></head><body>");
 
         html.append("<div class='header'><h2>").append(escapeHtml(displayTitle)).append("</h2></div>");
         html.append("<div class='meta'>Generado: ").append(generatedAt)
+                .append(periodo == null ? "" : " &nbsp;|&nbsp; Período: " + periodo)
                 .append(" &nbsp;|&nbsp; Registros: ").append(data.size()).append("</div>");
 
         Map<String, Object> firstRow = data.get(0);
         Set<String> columns = firstRow.keySet();
         List<String> numericColumns = new ArrayList<>();
         List<String> summableColumns = new ArrayList<>();
+        // Sumar promedios no tiene sentido
+        boolean sumable = !displayTitle.toLowerCase().startsWith("promedio");
 
         html.append("<table class='data'><tr>");
         for (String key : columns) {
             html.append("<th>").append(escapeHtml(formatColumnHeader(key))).append("</th>");
             if (isNumericColumn(key, data)) {
                 numericColumns.add(key);
-                if (isSummableColumn(key)) {
+                if (sumable && isSummableColumn(key)) {
                     summableColumns.add(key);
                 }
             }
@@ -423,12 +589,12 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
         return html.toString();
     }
 
-    private static String toHtmlEmpty(String title) {
+    private static String toHtmlEmpty(String title, String periodo) {
         String displayTitle = title == null ? "Reporte" : title.replace("[G]", "").trim();
-        return "<html><body style='font-family:Arial,sans-serif;padding:20px;color:#5d6d7e;'>"
-                + "<div style='background-color:#879aae;color:#fff;padding:14px 18px;'>"
+        return "<html><body style='font-family:Segoe UI,Noto Sans,sans-serif;padding:20px;color:" + Estilos.hex(Estilos.TEXTO_SUAVE) + ";'>"
+                + "<div style='background-color:" + Estilos.hex(Estilos.PRIMARIO) + ";color:#fff;padding:14px 18px;'>"
                 + "<b style='font-size:16px;'>" + escapeHtml(displayTitle) + "</b></div>"
-                + "<p style='margin-top:16px;'>No se encontraron datos para este reporte.</p>"
+                + "<p style='margin-top:16px;'>No se encontraron datos para este reporte" + (periodo == null ? "" : " en el período del " + periodo) + ".</p>"
                 + "</body></html>";
     }
 
@@ -482,7 +648,7 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
             if (!it.hasNext()) {
                 continue;
             }
-            String label = String.valueOf(it.next());
+            String label = fechaLegible(String.valueOf(it.next()));
             if (label.length() > 14) {
                 label = label.substring(0, 14);
             }
@@ -511,25 +677,25 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
         int chartWidth = width - paddingLeft - paddingRight;
         int barWidth = Math.max(16, chartWidth / values.size());
 
-        g.setFont(new Font("Arial", Font.BOLD, 14));
-        g.setColor(new Color(46, 89, 120));
+        g.setFont(new Font("Segoe UI", Font.BOLD, 14));
+        g.setColor(Estilos.PRIMARIO_OSCURO);
         g.drawString(chartTitle, paddingLeft, 24);
 
-        g.setFont(new Font("Arial", Font.PLAIN, 9));
+        g.setFont(new Font("Segoe UI", Font.PLAIN, 9));
         for (int i = 0; i <= 5; i++) {
             int y = chartBottom - (int) (chartHeight * i / 5.0);
-            g.setColor(new Color(220, 220, 220));
+            g.setColor(Estilos.BORDE);
             g.drawLine(paddingLeft, y, width - paddingRight, y);
-            g.setColor(new Color(120, 120, 120));
+            g.setColor(Estilos.TEXTO_SUAVE);
             g.drawString(formatChartNumber(max * i / 5.0), 4, y + 4);
         }
 
-        g.setColor(new Color(150, 150, 150));
+        g.setColor(Estilos.TEXTO_SUAVE);
         g.drawLine(paddingLeft, chartTop, paddingLeft, chartBottom);
         g.drawLine(paddingLeft, chartBottom, width - paddingRight, chartBottom);
 
-        Color barColorTop = new Color(135, 170, 206);
-        Color barColorBottom = new Color(46, 89, 120);
+        Color barColorTop = Estilos.PRIMARIO;
+        Color barColorBottom = Estilos.PRIMARIO_OSCURO;
 
         for (int i = 0; i < values.size(); i++) {
             int barHeight = (int) ((values.get(i) / max) * chartHeight);
@@ -541,15 +707,15 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
             g.setPaint(gradient);
             g.fill(new RoundRectangle2D.Double(x, y, bw, barHeight, 6, 6));
 
-            g.setColor(new Color(46, 89, 120));
-            g.setFont(new Font("Arial", Font.BOLD, 9));
+            g.setColor(Estilos.PRIMARIO_OSCURO);
+            g.setFont(new Font("Segoe UI", Font.BOLD, 9));
             String valueLabel = formatChartNumber(values.get(i));
             FontMetrics fm = g.getFontMetrics();
             int valueX = x + (bw - fm.stringWidth(valueLabel)) / 2;
             g.drawString(valueLabel, Math.max(paddingLeft, valueX), Math.max(chartTop + 8, y - 4));
 
-            g.setColor(new Color(60, 60, 60));
-            g.setFont(new Font("Arial", Font.PLAIN, 10));
+            g.setColor(Estilos.TEXTO);
+            g.setFont(new Font("Segoe UI", Font.PLAIN, 10));
             String label = labels.get(i);
             if (barWidth < 42 || label.length() > 8) {
                 AffineTransform original = g.getTransform();
@@ -570,7 +736,13 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
         if (key == null) {
             return "";
         }
-        return key.replace('_', ' ');
+        // Los alias de las consultas SQL no llevan tildes
+        String texto = " " + key.replace('_', ' ') + " ";
+        for (String palabra : new String[]{"código", "categoría", "descripción", "número", "teléfono",
+            "dirección", "mínimo", "máximo", "última", "último", "días", "día"}) {
+            texto = texto.replaceAll("(?i) " + Util.normalize(palabra) + "(?= )", " " + palabra);
+        }
+        return texto.trim();
     }
 
     private static boolean isNumericColumn(String key, List<Map<String, Object>> data) {
@@ -593,7 +765,8 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
         }
         String k = key.toLowerCase();
         return !(k.contains("promedio") || k.contains("minimo") || k.contains("maximo")
-                || k.contains("porcentaje") || k.contains("dias_con"));
+                || k.contains("porcentaje") || k.contains("dias_con")
+                || k.startsWith("precio") || k.startsWith("min_")); // valores por unidad
     }
 
     private static String formatChartNumber(double value) {
@@ -634,7 +807,13 @@ public class PanelReportes extends javax.swing.JPanel implements PanelInterface{
             return decimalFormat.format(((Number) value).doubleValue());
         }
 
-        return escapeHtml(value.toString());
+        // columnKey solo es null en el CSV, que conserva las fechas ISO
+        return escapeHtml(columnKey == null ? value.toString() : fechaLegible(value.toString()));
+    }
+
+    /** SQLite devuelve las fechas como texto ISO: se muestran como dd/MM/yyyy. */
+    private static String fechaLegible(String texto) {
+        return texto.replaceFirst("^(\\d{4})-(\\d{2})-(\\d{2})(?=$|[ T])", "$3/$2/$1");
     }
 
     private static boolean isMoneyColumn(String key) {

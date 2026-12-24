@@ -68,7 +68,7 @@ public class DialogLoading extends JDialog {
     }
 
     private static final class SpinnerIcon implements Icon {
-        private static final Color COLOR = new Color(135, 170, 206);
+        private static final Color COLOR = Estilos.PRIMARIO;
         private final int size;
         private int angle;
 

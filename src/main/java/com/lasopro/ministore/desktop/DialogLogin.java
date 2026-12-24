@@ -32,10 +32,11 @@ public class DialogLogin extends javax.swing.JDialog {
     public DialogLogin(java.awt.Frame parent, boolean modal) {
         super(parent, modal);
         initComponents();
+        aplicarEstilo();
         this.db = new Usuario();
         
         try {
-            this.lLoginLogo.setText("<html><span style='font-size:16px'><b>"+Resources.p("app.name")+"</b></span></html>");      
+            this.lLoginLogo.setText(Resources.p("app.name"));      
             Image logo = ImageIO.read(new File(Resources.p("app.logo")));
             logo = logo.getScaledInstance(65, 65, Image.SCALE_SMOOTH);
             ImageIcon icon = new ImageIcon(logo);
@@ -43,6 +44,36 @@ public class DialogLogin extends javax.swing.JDialog {
         } catch (Exception e) {
             System.out.println("No se pudo obtener el logo: " + e.getMessage());
         }
+        pack();
+    }
+
+    private void aplicarEstilo() {
+        Estilos.normalizar(jPanel2);
+        Estilos.estilo(lLoginLogo, "font:bold +9");
+        lLoginLogo.setIconTextGap(14);
+        Estilos.estilo(jTextField2, "font:+3");
+        Estilos.estilo(jPasswordField1, "font:+3");
+        jTextField2.setHorizontalAlignment(javax.swing.JTextField.LEFT);
+        jPasswordField1.setHorizontalAlignment(javax.swing.JTextField.LEFT);
+        jTextField2.setColumns(20);
+        Estilos.principal(jButton1);
+        lError.setForeground(Estilos.PELIGRO);
+        lError.setText(" ");
+        jPanel3.setBorder(null);
+        Estilos.formulario(jPanel3,
+                Estilos.fila(lLoginLogo),
+                Estilos.fila(javax.swing.Box.createVerticalStrut(8)),
+                Estilos.fila(jLabel1),
+                Estilos.fila(jTextField2),
+                Estilos.fila(jLabel2),
+                Estilos.fila(jPasswordField1),
+                Estilos.fila(lError),
+                Estilos.fila(jButton1),
+                Estilos.fila(jButton2));
+        jPanel2.removeAll();
+        jPanel2.setLayout(new java.awt.BorderLayout());
+        jPanel2.setBorder(javax.swing.BorderFactory.createEmptyBorder(32, 48, 32, 48));
+        jPanel2.add(jPanel3, java.awt.BorderLayout.CENTER);
     }
     
     
@@ -96,7 +127,7 @@ public class DialogLogin extends javax.swing.JDialog {
 
         jButton1.setBackground(new java.awt.Color(41, 41, 158));
         jButton1.setForeground(new java.awt.Color(255, 255, 255));
-        jButton1.setText("Ingreso");
+        jButton1.setText("Ingresar");
         jButton1.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 jButton1ActionPerformed(evt);
@@ -225,7 +256,7 @@ public class DialogLogin extends javax.swing.JDialog {
     }// </editor-fold>//GEN-END:initComponents
 
     private void jButton1ActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_jButton1ActionPerformed
-        MinistoreDesktop.runInThread("Inresando por favor espere...",()->{
+        MinistoreDesktop.runInThread("Ingresando, por favor espere...",()->{
             validarUsuario();
         });
         
@@ -238,7 +269,7 @@ public class DialogLogin extends javax.swing.JDialog {
 
     private void jPasswordField1KeyReleased(java.awt.event.KeyEvent evt) {//GEN-FIRST:event_jPasswordField1KeyReleased
         if(evt.getKeyCode() == KeyEvent.VK_ENTER){
-            MinistoreDesktop.runInThread("Inresando por favor espere...",()->{
+            MinistoreDesktop.runInThread("Ingresando, por favor espere...",()->{
                 validarUsuario();
             });
         }
@@ -309,7 +340,7 @@ public class DialogLogin extends javax.swing.JDialog {
             String user = jTextField2.getText().trim();
             String pass = jPasswordField1.getText().trim();
             
-            lError.setText("");
+            lError.setText(" ");
             
             Map<String,Object> info = db.findByUsername(user);
             

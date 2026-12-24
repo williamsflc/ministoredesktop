@@ -32,11 +32,11 @@ query.usuario.update=\
     UPDATE usuario SET "user" = ?, pass = ?, nombre = ?, tipo = ? WHERE id = ?
 
 # HistoricoInventario.insert
-# ? = fecha, proveedor_id, numero_pedido, accion, user, stock_actual, nuevo_stock, producto_id
+# ? = fecha, proveedor_id, numero_pedido, accion, user, stock_actual, nuevo_stock, producto_id, fecha_pedido
 query.historico-inventario.insert=\
     INSERT INTO historico_inventario \
-      (fecha, proveedor_id, numero_pedido, accion, "user", stock_actual, nuevo_stock, producto_id) \
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (fecha, proveedor_id, numero_pedido, accion, "user", stock_actual, nuevo_stock, producto_id, fecha_pedido) \
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 
 # VentaDetalle.listFinalizedSalesByProductoId
 # ? = producto_id, ? = limit

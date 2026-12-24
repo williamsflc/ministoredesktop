@@ -20,6 +20,7 @@ public class PanelUsuarios extends javax.swing.JPanel implements PanelInterface 
 
     public PanelUsuarios() {
         initComponents();
+        aplicarEstilo();
         db = new Usuario();
         editingId = null;
 
@@ -60,7 +61,7 @@ public class PanelUsuarios extends javax.swing.JPanel implements PanelInterface 
             tPass.setToolTipText("Déjela vacía para conservar la contraseña actual");
             tNombre.setText((String) info.get("nombre"));
             cbTipo.setSelectedItem(info.get("tipo"));
-            panelFormulario.setBorder(javax.swing.BorderFactory.createTitledBorder("[*] Modificar usuario"));
+            panelFormulario.setBorder(javax.swing.BorderFactory.createTitledBorder("Modificar usuario"));
             btAgregar.setText("Guardar cambios");
         } catch (Throwable err) {
             JOptionPane.showMessageDialog(this, "Error al cargar el usuario: " + err.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
@@ -75,8 +76,18 @@ public class PanelUsuarios extends javax.swing.JPanel implements PanelInterface 
         tNombre.setText("");
         cbTipo.setSelectedIndex(0);
         tablaUsuarios.clearSelection();
-        panelFormulario.setBorder(javax.swing.BorderFactory.createTitledBorder("[+] Agregar nuevo usuario"));
-        btAgregar.setText("+ Agregar");
+        panelFormulario.setBorder(javax.swing.BorderFactory.createTitledBorder("Agregar nuevo usuario"));
+        btAgregar.setText("Agregar");
+    }
+
+    private void aplicarEstilo() {
+        Estilos.normalizar(this);
+        Estilos.principal(btAgregar);
+        Estilos.formulario(panelFormulario,
+                Estilos.fila(jLabel1, tUser), Estilos.fila(jLabel2, tPass),
+                Estilos.fila(jLabel3, tNombre), Estilos.fila(jLabel4, cbTipo),
+                Estilos.fila(Estilos.barra(null, btLimpiar, btAgregar)));
+        Estilos.catalogo(this, panelFormulario, 620, jLabel5, tBuscar, btEliminar, jScrollPane1, tablaUsuarios);
     }
 
     @Override
@@ -95,14 +106,11 @@ public class PanelUsuarios extends javax.swing.JPanel implements PanelInterface 
             pr = db.search(1, 10000, text);
         }
 
-        DefaultTableModel model = (DefaultTableModel) tablaUsuarios.getModel();
-        for (int i = model.getRowCount() - 1; i >= 0; i--) {
-            model.removeRow(i);
-        }
-
+        java.util.List<Object[]> filas = new java.util.ArrayList<>();
         for (Map<String, Object> u : pr.getData()) {
-            model.addRow(new Object[]{u.get("id"), u.get("user"), u.get("nombre"), u.get("tipo")});
+            filas.add(new Object[]{u.get("id"), u.get("user"), u.get("nombre"), u.get("tipo")});
         }
+        Estilos.llenar(tablaUsuarios, filas);
     }
 
     private void guardarUsuario() {
@@ -182,7 +190,7 @@ public class PanelUsuarios extends javax.swing.JPanel implements PanelInterface 
         setBackground(new java.awt.Color(255, 255, 255));
 
         panelFormulario.setBackground(new java.awt.Color(255, 255, 255));
-        panelFormulario.setBorder(javax.swing.BorderFactory.createTitledBorder("[+] Agregar nuevo usuario"));
+        panelFormulario.setBorder(javax.swing.BorderFactory.createTitledBorder("Agregar nuevo usuario"));
 
         jLabel1.setText("Usuario:");
 
@@ -201,7 +209,7 @@ public class PanelUsuarios extends javax.swing.JPanel implements PanelInterface 
         btLimpiar.setText("Limpiar");
         btLimpiar.addActionListener(evt -> limpiarFormulario());
 
-        btAgregar.setText("+ Agregar");
+        btAgregar.setText("Agregar");
         btAgregar.addActionListener(evt -> guardarUsuario());
 
         javax.swing.GroupLayout panelFormularioLayout = new javax.swing.GroupLayout(panelFormulario);

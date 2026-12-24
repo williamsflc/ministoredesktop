@@ -67,7 +67,7 @@
         </Property>
         <Property name="border" type="javax.swing.border.Border" editor="org.netbeans.modules.form.editors2.BorderEditor">
           <Border info="org.netbeans.modules.form.compat2.border.TitledBorderInfo">
-            <TitledBorder title="[+] Agregar nuevo proveedor"/>
+            <TitledBorder title="Agregar nuevo proveedor"/>
           </Border>
         </Property>
       </Properties>
@@ -188,7 +188,7 @@
         </Component>
         <Component class="javax.swing.JLabel" name="jLabel5">
           <Properties>
-            <Property name="text" type="java.lang.String" value="Direccion:"/>
+            <Property name="text" type="java.lang.String" value="Direcci&#xf3;n:"/>
           </Properties>
         </Component>
         <Component class="javax.swing.JTextField" name="tDireccion">
@@ -208,7 +208,7 @@
         </Component>
         <Component class="javax.swing.JButton" name="btAgregar">
           <Properties>
-            <Property name="text" type="java.lang.String" value="+ Agregar"/>
+            <Property name="text" type="java.lang.String" value="Agregar"/>
           </Properties>
           <Events>
             <EventHandler event="actionPerformed" listener="java.awt.event.ActionListener" parameters="java.awt.event.ActionEvent" handler="btAgregarActionPerformed"/>

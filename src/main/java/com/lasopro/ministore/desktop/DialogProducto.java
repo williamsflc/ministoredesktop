@@ -9,7 +9,8 @@ import com.lasopro.ministore.util.Util;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GridLayout;
-import java.util.Date;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,14 +19,20 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTextArea;
+import javax.swing.JTable;
 import javax.swing.SwingConstants;
+import javax.swing.table.DefaultTableModel;
 
 /**
  *
  * @author williams
  */
 public class DialogProducto extends javax.swing.JDialog {
+
+    private final JLabel lTipo = new JLabel("Tipo:");
+    /** Así se declara en la factura electrónica; solo aparece si la base ya tiene FEL. */
+    private final javax.swing.JComboBox<String> cbTipo = new javax.swing.JComboBox<>(new String[]{"Bien", "Servicio"});
+
     
     private static DialogProducto me;
     
@@ -36,8 +43,8 @@ public class DialogProducto extends javax.swing.JDialog {
     
     private Integer idProducto;
     private Double originalStock;
-    private JTextArea tCambiosStock;
-    private JTextArea tVentas;
+    private final DefaultTableModel cambiosStock = modeloLectura("Fecha", "Pedido", "Actual", "Nuevo");
+    private final DefaultTableModel ventas = modeloLectura("Fecha", "Cantidad");
     private JPanel panelDerecho;
     private javax.swing.JButton btToggleHistorial;
     private boolean panelDerechoVisible;
@@ -63,6 +70,7 @@ public class DialogProducto extends javax.swing.JDialog {
     public DialogProducto(java.awt.Frame parent, boolean modal) {
         super(parent, modal);
         initComponents();
+        aplicarEstilo();
         setupPanelesInfo();
         db = new Productos();
         historicoDb = new HistoricoInventario();
@@ -95,7 +103,7 @@ public class DialogProducto extends javax.swing.JDialog {
         StringBuilder sb = new StringBuilder();
         
         if(tCodigo.getText().isBlank()){
-            sb.append(" - El campo 'Codigo' no debe estar vacío\n");
+            sb.append(" - El campo 'Código' no debe estar vacío\n");
         }
         
         if(tNombre.getText().isBlank()){
@@ -105,13 +113,13 @@ public class DialogProducto extends javax.swing.JDialog {
         try {
             Double.parseDouble(tStock.getText());
         } catch (Exception e) {
-            sb.append(" - El campo Stock debe ser un valor numerico\n");
+            sb.append(" - El campo Stock debe ser un valor numérico\n");
         }
         
         try {
             Double.parseDouble(tStockMinimo.getText());
         } catch (Exception e) {
-            sb.append(" - El campo Stock Minimo debe ser un valor numerico\n");
+            sb.append(" - El campo Stock mínimo debe ser un valor numérico\n");
         }
         
         try {
@@ -124,6 +132,21 @@ public class DialogProducto extends javax.swing.JDialog {
             Double.parseDouble(tPrecioVenta.getText());
         } catch (Exception e) {
             sb.append(" - El campo 'Precio venta' debe ser un valor decimal\n");
+        }
+        
+        LocalDate fechaVencimiento = null;
+        try {
+            fechaVencimiento = Util.parseFecha(tFechaVencimiento.getText());
+        } catch (DateTimeParseException e) {
+            sb.append(" - El campo 'Fecha vencimiento' debe ser una fecha válida con formato dd/mm/aaaa, o quedar vacío\n");
+        }
+        
+        if(cbCategoria.getSelectedItem() == null){
+            sb.append(" - Seleccione la 'Categoría' del producto\n");
+        }
+        
+        if(cbProveedor.getSelectedItem() == null){
+            sb.append(" - Seleccione el 'Proveedor' del producto\n");
         }
         
         if(!sb.isEmpty()){
@@ -144,12 +167,13 @@ public class DialogProducto extends javax.swing.JDialog {
         info.put("categoria_id", ((ComboBoxItem)cbCategoria.getSelectedItem()).getId());
         info.put("proveedor_id", ((ComboBoxItem)cbProveedor.getSelectedItem()).getId());
         info.put("activo", cbEstado.getSelectedItem());
+        info.put("fecha_vencimiento", fechaVencimiento);
         
         Double nuevoStock = Double.valueOf(tStock.getText());
         Map<String, Object> historicoInfo = null;
         if (requiereHistorico(nuevoStock)) {
             Double stockActual = idProducto == null ? 0.0 : originalStock;
-            historicoInfo = dialogHistoricoPedido.showDialog(stockActual, nuevoStock);
+            historicoInfo = dialogHistoricoPedido.showDialog(stockActual, nuevoStock, info.get("proveedor_id"));
             if (historicoInfo == null) {
                 return;
             }
@@ -169,6 +193,9 @@ public class DialogProducto extends javax.swing.JDialog {
             db.update(info);
             result = UPDATED;
         }
+        if (cbTipo.isVisible() && idProducto != null) {
+            db.setBienServicio(idProducto, cbTipo.getSelectedIndex() == 1 ? "S" : "B");
+        }
         
         if (historicoInfo != null) {
             historicoInfo.put("producto_id", idProducto);
@@ -177,6 +204,49 @@ public class DialogProducto extends javax.swing.JDialog {
         
         setVisible(false);
         
+    }
+    
+    
+    /** Un producto con ventas nunca se borra: sus ventas desaparecerían de los reportes. */
+    private void eliminarODesactivar() {
+        boolean inactivo = "Inactivo".equals(db.findById(idProducto).get("activo"));
+        boolean conVentas = db.tieneVentas(idProducto);
+        if (inactivo && conVentas) {
+            JOptionPane.showMessageDialog(this, "Este producto ya está inactivo. No se puede eliminar porque tiene ventas registradas.",
+                    "Producto con ventas", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        String desactivar = "Desactivar";
+        String eliminar = "Eliminar";
+        String cancelar = "Cancelar";
+        String mensaje;
+        String[] opciones;
+        if (conVentas) {
+            mensaje = "Este producto tiene ventas registradas, por lo que no se puede eliminar.\n"
+                    + "¿Desea desactivarlo? Ya no aparecerá al vender y sus ventas seguirán en los reportes.";
+            opciones = new String[]{desactivar, cancelar};
+        } else if (inactivo) {
+            mensaje = "¿Desea eliminar este producto? Esta acción no se puede deshacer.";
+            opciones = new String[]{eliminar, cancelar};
+        } else {
+            mensaje = "Puede desactivar el producto, para que ya no aparezca al vender,\n"
+                    + "o eliminarlo definitivamente. Eliminarlo no se puede deshacer.";
+            opciones = new String[]{desactivar, eliminar, cancelar};
+        }
+        int res = JOptionPane.showOptionDialog(this, mensaje, "Desactivar o eliminar producto", JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE, null, opciones, inactivo ? cancelar : desactivar);
+        String elegida = res < 0 ? cancelar : opciones[res];
+        if (elegida.equals(cancelar)) {
+            return;
+        }
+        if (elegida.equals(desactivar)) {
+            db.desactivar(idProducto);
+            result = UPDATED;
+        } else {
+            db.delete(idProducto);
+            result = DELETED;
+        }
+        setVisible(false);
     }
     
     
@@ -193,6 +263,7 @@ public class DialogProducto extends javax.swing.JDialog {
     
     public int showEditDialog(Integer id){
         result = CANCELED;
+        cargarListas();
         Map<String,Object> info = db.findById( id );
         this.idProducto = ((Number)info.get("id")).intValue();
         this.tCodigo.setText((String)info.get("codigo"));
@@ -202,23 +273,22 @@ public class DialogProducto extends javax.swing.JDialog {
         this.tNombre.setText((String)info.get("nombre"));
         this.tPrecioCompra.setText(info.get("precio_compra")+"");
         this.tPrecioVenta.setText(info.get("precio_venta")+"");
-        this.tStock.setText(((Number)info.get("stock")).intValue()+"");
+        this.tStock.setText(Estilos.numero(info.get("stock")));
         this.tStockMinimo.setText((Number)info.get("min_stock")+"");
+        this.tFechaVencimiento.setText(Util.formatFecha(info.get("fecha_vencimiento")));
         this.originalStock = ((Number) info.get("stock")).doubleValue();
         this.lTitulo.setText("Modificar producto");
         this.bAceptar.setText("Modificar");
         this.bEliminar.setVisible(true);
+        // Si ya no existe la categoría o el proveedor, queda sin selección
         if(info.get("categoria_id") != null){
             this.cbCategoria.setSelectedItem(new ComboBoxItem(info.get("categoria_id")));
-        }else{
-            this.cbCategoria.setSelectedItem(null);
         }
         if(info.get("proveedor_id") != null){
             this.cbProveedor.setSelectedItem(new ComboBoxItem(info.get("proveedor_id")));
-        }else{
-            this.cbProveedor.setSelectedItem(null);
         }
         this.cbEstado.setSelectedItem(info.get("activo"));
+        mostrarTipo(info.get("bien_servicio"));
         
         cargarImagen(this.tCodigo.getText());
         resetPanelDerecho();
@@ -230,6 +300,9 @@ public class DialogProducto extends javax.swing.JDialog {
         result = CANCELED;
         this.idProducto = null;
         this.originalStock = null;
+        cargarListas();
+        this.cbEstado.setSelectedItem("Activo");
+        mostrarTipo(null);
         this.tCodigo.setText(db.getNextProductCode());
         this.tCodigo.select(0, this.tCodigo.getText().length());
         this.tCodigoProveedor.setText("");
@@ -240,6 +313,7 @@ public class DialogProducto extends javax.swing.JDialog {
         this.tPrecioVenta.setText("");
         this.tStock.setText("");
         this.tStockMinimo.setText("0");
+        this.tFechaVencimiento.setText("");
         this.lTitulo.setText("Agregar nuevo producto");
         this.bAceptar.setText("Agregar");
         this.bEliminar.setVisible(false);
@@ -248,6 +322,18 @@ public class DialogProducto extends javax.swing.JDialog {
         resetPanelDerecho();
         this.setVisible(true);
         return result;
+    }
+
+    private void mostrarTipo(Object bienServicio) {
+        boolean visible = false;
+        try {
+            visible = new com.lasopro.ministore.db.FelDocumentos().hayTipoDeProducto();
+        } catch (RuntimeException e) {
+            MinistoreDesktop.log.err("No se pudo consultar el tipo de producto", e);
+        }
+        lTipo.setVisible(visible);
+        cbTipo.setVisible(visible);
+        cbTipo.setSelectedIndex("S".equals(bienServicio) ? 1 : 0);
     }
 
     private void resetPanelDerecho() {
@@ -269,38 +355,35 @@ public class DialogProducto extends javax.swing.JDialog {
         
         if(panelDerechoVisible) cargarPanelesInfo(idProducto);
         
+        cargarImagen(tCodigo.getText());
         pack();
+        // En pantallas angostas la imagen cede su lugar al historial
+        if(panelDerechoVisible && getWidth() > getGraphicsConfiguration().getBounds().width){
+            panelImagen.setVisible(false);
+            pack();
+        }
     }
 
     private void setupPanelesInfo() {
-        tCambiosStock = new JTextArea();
-        tCambiosStock.setEditable(false);
-        tCambiosStock.setLineWrap(false);
-        //tCambiosStock.setWrapStyleWord(true);
-
-        tVentas = new JTextArea();
-        tVentas.setEditable(false);
-        tVentas.setLineWrap(false);
-        //tVentas.setWrapStyleWord(true);
-
-        JScrollPane scrollCambios = new JScrollPane(tCambiosStock);
-        JScrollPane scrollVentas = new JScrollPane(tVentas);
+        JScrollPane scrollCambios = new JScrollPane(tablaHistorial(cambiosStock));
+        JScrollPane scrollVentas = new JScrollPane(tablaHistorial(ventas));
         scrollCambios.setPreferredSize(new Dimension(400, 200));
         scrollVentas.setPreferredSize(new Dimension(400, 200));
 
         JPanel panelCambios = new JPanel(new BorderLayout(0, 4));
         panelCambios.setBackground(java.awt.Color.WHITE);
-        panelCambios.add(new JLabel("Cambios stock"), BorderLayout.NORTH);
+        panelCambios.add(tituloSeccion("Cambios de stock"), BorderLayout.NORTH);
         panelCambios.add(scrollCambios, BorderLayout.CENTER);
 
         JPanel panelVentas = new JPanel(new BorderLayout(0, 4));
         panelVentas.setBackground(java.awt.Color.WHITE);
-        panelVentas.add(new JLabel("Ventas"), BorderLayout.NORTH);
+        panelVentas.add(tituloSeccion("Ventas"), BorderLayout.NORTH);
         panelVentas.add(scrollVentas, BorderLayout.CENTER);
 
         panelDerecho = new JPanel(new GridLayout(2, 1, 0, 8));
         panelDerecho.setBackground(java.awt.Color.WHITE);
-        panelDerecho.setPreferredSize(new Dimension(350, 0));
+        panelDerecho.setPreferredSize(new Dimension(380, 0));
+        panelDerecho.setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 0, 16, 16));
         panelDerecho.add(panelCambios);
         panelDerecho.add(panelVentas);
         panelDerecho.setVisible(false);
@@ -312,13 +395,13 @@ public class DialogProducto extends javax.swing.JDialog {
 
         panelImagen = new JPanel(new BorderLayout());
         panelImagen.setBackground(java.awt.Color.WHITE);
-        panelImagen.setBorder(javax.swing.BorderFactory.createEmptyBorder(8, 8, 0, 8));
+        panelImagen.setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 16, 16, 0));
         panelImagen.add(lImagen, BorderLayout.CENTER);
         panelImagen.setVisible(false);
 
         JPanel panelIzquierdo = new JPanel(new BorderLayout());
         panelIzquierdo.setBackground(java.awt.Color.WHITE);
-        panelIzquierdo.add(panelImagen, BorderLayout.NORTH);
+        panelIzquierdo.add(panelImagen, BorderLayout.WEST);
         panelIzquierdo.add(jPanel1, BorderLayout.CENTER);
 
         getContentPane().removeAll();
@@ -338,72 +421,91 @@ public class DialogProducto extends javax.swing.JDialog {
     }
 
     private void cargarPanelesInfo(Integer productoId) {
+        cambiosStock.setRowCount(0);
+        ventas.setRowCount(0);
         if (productoId == null) {
-            tCambiosStock.setText("");
-            tVentas.setText("");
             return;
         }
 
-        StringBuilder cambios = new StringBuilder();
-        
-        cambios.append("Fecha       ");
-        cambios.append("Pedido      ");
-        cambios.append("Actual ");
-        cambios.append("Nuevo  ");
-        cambios.append("\n");
-        
         for (Map<String, Object> registro : historicoDb.listByProductoId(productoId)) {
-            cambios.append(Util.rpad(Util.dateToLocaleString((Date)registro.get("fecha")), 10, ' ')).append("  ");
-            cambios.append(registro.get("numero_pedido") == null ? "" : Util.rpad((String)registro.get("numero_pedido"),12,' '));
-            cambios.append(Util.rpad(formatStock(registro.get("stock_actual")),7,' '));
-            cambios.append(Util.rpad(formatStock(registro.get("nuevo_stock")),7,' '));
-            cambios.append("\n");
+            cambiosStock.addRow(new Object[]{registro.get("fecha"), registro.get("numero_pedido"),
+                registro.get("stock_actual"), registro.get("nuevo_stock")});
         }
-        if (cambios.isEmpty()) {
-            cambios.append("Sin cambios de stock registrados.");
-        }
-        tCambiosStock.setText(cambios.toString());
-        tCambiosStock.setCaretPosition(0);
-
-        StringBuilder ventas = new StringBuilder();
-        
-        ventas.append("Fecha       ");
-        ventas.append("Ventas ");
-        ventas.append("\n");
-        
         for (Map<String, Object> venta : ventaDetalleDb.listFinalizedSalesByProductoId(productoId, 100)) {
-            ventas.append(Util.rpad(Util.dateToLocaleString((Date)venta.get("fecha")), 10, ' ')).append("  ");
-            ventas.append(Util.rpad(formatStock(venta.get("cantidad")),7,' '));
-            ventas.append("\n");
+            ventas.addRow(new Object[]{venta.get("fecha"), venta.get("cantidad")});
         }
-        if (ventas.isEmpty()) {
-            ventas.append("Sin ventas finalizadas registradas.");
-        }
-        tVentas.setText(ventas.toString());
-        tVentas.setCaretPosition(0);
     }
 
-    private static String formatStock(Object value) {
-        if (value == null) {
-            return "";
-        }
-        double d = ((Number) value).doubleValue();
-        if (d == Math.floor(d)) {
-            return String.valueOf((long) d);
-        }
-        return String.valueOf(d);
+    private static DefaultTableModel modeloLectura(String... columnas) {
+        return new DefaultTableModel(columnas, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
     }
-    
-    public void fillComboBox(List<Map<String,Object>> categorias, List<Map<String,Object>> proveedores){
-        cbCategoria.removeAllItems();
-        cbProveedor.removeAllItems();
-        categorias.forEach((m)->{cbCategoria.addItem(new ComboBoxItem(m.get("id"), m, (String)m.get("nombre")));});
-        proveedores.forEach((m)->{cbProveedor.addItem(new ComboBoxItem(m.get("id"), m, (String)m.get("nombre")));});
+
+    private static JTable tablaHistorial(DefaultTableModel modelo) {
+        JTable t = new JTable(modelo);
+        Estilos.tabla(t);
+        t.getColumnModel().getColumn(0).setCellRenderer(new Estilos.CeldaFecha());
+        t.getColumnModel().getColumn(0).setPreferredWidth(130);
+        for (int i = modelo.getColumnCount() == 2 ? 1 : 2; i < modelo.getColumnCount(); i++) {
+            t.getColumnModel().getColumn(i).setCellRenderer(new Estilos.CeldaNumero());
+        }
+        return t;
+    }
+
+    private static JLabel tituloSeccion(String texto) {
+        JLabel l = new JLabel(texto);
+        Estilos.estilo(l, "font:bold +1");
+        l.setForeground(Estilos.PRIMARIO_OSCURO);
+        return l;
+    }
+
+    private void aplicarEstilo() {
+        Estilos.normalizar(jPanel1);
+        Estilos.estilo(lTitulo, "font:bold +5");
+        lTitulo.setHorizontalAlignment(SwingConstants.LEFT);
+        Estilos.principal(bAceptar);
+        Estilos.peligro(bEliminar);
+        Estilos.ayuda(tFechaVencimiento, "dd/mm/aaaa (opcional)");
+        SelectorFecha.instalar(tFechaVencimiento);
+        cbCategoria.setRenderer(new Estilos.OpcionPendiente("Seleccionar categoría..."));
+        cbProveedor.setRenderer(new Estilos.OpcionPendiente("Seleccionar proveedor..."));
+        // Mismo ancho en las dos columnas, sin depender del largo de los nombres
+        ComboBoxItem ancho = new ComboBoxItem(null, null, "Seleccionar proveedor...");
+        cbCategoria.setPrototypeDisplayValue(ancho);
+        cbProveedor.setPrototypeDisplayValue(ancho);
+        jPanel1.setBorder(javax.swing.BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        JPanel botones = Estilos.barra(btToggleHistorial, bEliminar, null, bCancelar, bAceptar);
+        botones.setBorder(javax.swing.BorderFactory.createEmptyBorder(Estilos.MARGEN, 0, 0, 0));
+        Estilos.formulario(jPanel1,
+                Estilos.fila(lTitulo),
+                Estilos.fila(jLabel2, tCodigo, jLabel13, tCodigoProveedor),
+                Estilos.fila(jLabel3, tNombre),
+                Estilos.fila(jLabel4, tDescripcion),
+                Estilos.fila(jLabel5, tMarca, jLabel14, tFechaVencimiento),
+                Estilos.fila(jLabel6, tPrecioCompra, jLabel7, tPrecioVenta),
+                Estilos.fila(jLabel8, tStock, jLabel12, tStockMinimo),
+                Estilos.fila(jLabel10, cbCategoria, jLabel9, cbProveedor),
+                Estilos.fila(jLabel11, cbEstado, lTipo, cbTipo),
+                Estilos.fila(botones));
+    }
+
+    /** Carga las categorías y proveedores actuales, sin ninguno seleccionado. */
+    private void cargarListas(){
+        List<Map<String,Object>> proveedores = new Proveedores().list(1, 3000).getData();
+        llenarLista(cbCategoria, new Categorias().list(1, 3000).getData());
+        llenarLista(cbProveedor, proveedores);
         dialogHistoricoPedido.fillProveedores(proveedores);
-        
     }
-    
-    
+
+    private static void llenarLista(javax.swing.JComboBox<ComboBoxItem> combo, List<Map<String,Object>> datos){
+        combo.removeAllItems();
+        datos.forEach(m -> combo.addItem(new ComboBoxItem(m.get("id"), m, (String) m.get("nombre"))));
+        combo.setSelectedItem(null);
+    }
 
     /**
      * This method is called from within the constructor to initialize the form.
@@ -444,6 +546,8 @@ public class DialogProducto extends javax.swing.JDialog {
         cbEstado = new javax.swing.JComboBox<>();
         jLabel12 = new javax.swing.JLabel();
         tStockMinimo = new javax.swing.JTextField();
+        jLabel14 = new javax.swing.JLabel();
+        tFechaVencimiento = new javax.swing.JTextField();
 
         jTextField4.setText("jTextField4");
 
@@ -468,7 +572,7 @@ public class DialogProducto extends javax.swing.JDialog {
 
         jLabel8.setText("Stock:");
 
-        jLabel10.setText("Categoria:");
+        jLabel10.setText("Categoría:");
 
         jLabel9.setText("Proveedor:");
 
@@ -477,7 +581,7 @@ public class DialogProducto extends javax.swing.JDialog {
         lTitulo.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
         lTitulo.setText("Agregar / Editar, producto");
 
-        bAceptar.setText("Acpetar");
+        bAceptar.setText("Aceptar");
         bAceptar.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 bAceptarActionPerformed(evt);
@@ -508,7 +612,11 @@ public class DialogProducto extends javax.swing.JDialog {
 
         cbEstado.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Activo", "Inactivo" }));
 
-        jLabel12.setText("Stock minimo:");
+        jLabel12.setText("Stock mínimo:");
+
+        jLabel14.setText("Fecha vencimiento:");
+
+        tFechaVencimiento.setToolTipText("Opcional, formato dd/mm/aaaa");
 
         javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
         jPanel1.setLayout(jPanel1Layout);
@@ -540,10 +648,12 @@ public class DialogProducto extends javax.swing.JDialog {
                             .addComponent(jLabel3)
                             .addComponent(jLabel2)
                             .addComponent(jLabel13)
-                            .addComponent(jLabel12))
+                            .addComponent(jLabel12)
+                            .addComponent(jLabel14))
                         .addGap(47, 47, 47)
                         .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
                             .addComponent(tStockMinimo)
+                            .addComponent(tFechaVencimiento)
                             .addComponent(tStock, javax.swing.GroupLayout.Alignment.LEADING)
                             .addComponent(tPrecioVenta, javax.swing.GroupLayout.Alignment.LEADING)
                             .addComponent(tPrecioCompra, javax.swing.GroupLayout.Alignment.LEADING)
@@ -600,6 +710,10 @@ public class DialogProducto extends javax.swing.JDialog {
                     .addComponent(tStockMinimo, javax.swing.GroupLayout.PREFERRED_SIZE, 24, javax.swing.GroupLayout.PREFERRED_SIZE))
                 .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
                 .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(jLabel14)
+                    .addComponent(tFechaVencimiento, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(jPanel1Layout.createSequentialGroup()
                         .addComponent(jLabel10)
                         .addGap(12, 12, 12)
@@ -653,14 +767,7 @@ public class DialogProducto extends javax.swing.JDialog {
 
     private void bEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_bEliminarActionPerformed
         try{
-            
-            int res = JOptionPane.showConfirmDialog(this, "¿Confirme si desea eliminar el producto seleccionado", "Confirmar eliminar", JOptionPane.YES_NO_CANCEL_OPTION);
-            
-            if(res == JOptionPane.YES_OPTION){
-                db.delete(idProducto);
-                result = DELETED;
-                setVisible(false);
-            }
+            eliminarODesactivar();
         }catch(Throwable err){
             MinistoreDesktop.log.err("Error al eliminar el producto", err);
             JOptionPane.showMessageDialog(this, "Error al eliminar el producto: "+err.getMessage(),"Error",JOptionPane.ERROR_MESSAGE);
@@ -680,6 +787,7 @@ public class DialogProducto extends javax.swing.JDialog {
     private javax.swing.JLabel jLabel11;
     private javax.swing.JLabel jLabel12;
     private javax.swing.JLabel jLabel13;
+    private javax.swing.JLabel jLabel14;
     private javax.swing.JLabel jLabel2;
     private javax.swing.JLabel jLabel3;
     private javax.swing.JLabel jLabel4;
@@ -694,6 +802,7 @@ public class DialogProducto extends javax.swing.JDialog {
     private javax.swing.JTextField tCodigo;
     private javax.swing.JTextField tCodigoProveedor;
     private javax.swing.JTextField tDescripcion;
+    private javax.swing.JTextField tFechaVencimiento;
     private javax.swing.JTextField tMarca;
     private javax.swing.JTextField tNombre;
     private javax.swing.JTextField tPrecioCompra;

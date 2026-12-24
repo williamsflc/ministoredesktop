@@ -5,11 +5,32 @@ import com.lasopro.ministore.db.Productos;
 import com.lasopro.ministore.db.Proveedores;
 import com.lasopro.ministore.util.Resources;
 import com.lasopro.ministore.util.Util;
-import java.awt.Color;
+import java.awt.BorderLayout;
+import java.awt.GridLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import javax.swing.BoxLayout;
+import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultComboBoxModel;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JTable;
+import javax.swing.KeyStroke;
+import javax.swing.ListSelectionModel;
+import javax.swing.RowSorter;
+import javax.swing.SortOrder;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.table.DefaultTableModel;
 
 /**
  *
@@ -21,7 +42,60 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
     private List<Map<String,Object>> filteredProducts;
     private List<Map<String,Object>> allProducts;
     private int paginaActual = 1;
-    private MapListTextPane mapList;
+    private JTable tabla;
+    private DefaultTableModel modelo;
+    private Estilos.OrdenExterno orden;
+    private List<Map<String,Object>> pagina = new ArrayList<>();
+
+    /** Opción de orden -> campo del producto y columna de la tabla (-1 si no se muestra). */
+    private record Orden(String campo, int columna) {}
+    private static final Map<String, Orden> ORDENES = new LinkedHashMap<>();
+    static {
+        ORDENES.put("Ordenar por nombre", new Orden("nombre", 3));
+        ORDENES.put("Ordenar por stock", new Orden("stock", 4));
+        ORDENES.put("Ordenar por stock mínimo", new Orden("min_stock", 5));
+        ORDENES.put("Ordenar por categoría", new Orden("categoria", 2));
+        ORDENES.put("Ordenar por proveedor", new Orden("proveedor", -1));
+        ORDENES.put("Ordenar por código", new Orden("codigo", 1));
+        ORDENES.put("Ordenar por precio de compra", new Orden("precio_compra", 6));
+        ORDENES.put("Ordenar por precio de venta", new Orden("precio_venta", 7));
+        ORDENES.put("Ordenar por vencimiento", new Orden("fecha_vencimiento", 8));
+        ORDENES.put("Ordenar por estado", new Orden("activo", 9));
+        ORDENES.put("Ordenar por registro", new Orden("id", -1));
+    }
+    /** Productos que requieren atención, con el mismo criterio que los reportes. */
+    enum Alerta {
+        TODOS("Todos los productos"), STOCK_BAJO("Stock bajo o agotado"),
+        POR_VENCER("Por vencer (6 meses)"), VENCIDOS("Vencidos");
+
+        private final String texto;
+
+        Alerta(String texto) {
+            this.texto = texto;
+        }
+
+        boolean incluye(Map<String,Object> producto) {
+            return switch (this) {
+                case TODOS -> true;
+                case STOCK_BAJO -> tonoStock(producto) != null;
+                case POR_VENCER -> tonoVencimiento(producto.get("fecha_vencimiento")) == Estilos.Tono.ALERTA;
+                case VENCIDOS -> tonoVencimiento(producto.get("fecha_vencimiento")) == Estilos.Tono.PELIGRO;
+            };
+        }
+
+        @Override
+        public String toString() {
+            return texto;
+        }
+    }
+    private final JComboBox<ComboBoxItem> cbCategoria = new JComboBox<>(new ComboBoxItem[]{TODAS_LAS_CATEGORIAS});
+    private final JComboBox<ComboBoxItem> cbProveedor = new JComboBox<>(new ComboBoxItem[]{TODOS_LOS_PROVEEDORES});
+    private final JComboBox<Alerta> cbAlerta = new JComboBox<>(Alerta.values());
+    private final JButton btLimpiarFiltros = new JButton("Limpiar filtros");
+    private boolean cambiandoFiltros;
+    private static final ComboBoxItem TODAS_LAS_CATEGORIAS = new ComboBoxItem(null, null, "Todas las categorías");
+    private static final ComboBoxItem TODOS_LOS_PROVEEDORES = new ComboBoxItem(null, null, "Todos los proveedores");
+
     private List<Map<String,Object>> categoriasCache;
     private List<Map<String,Object>> proveedoresCache;
     
@@ -32,53 +106,158 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
      */
     public PanelInventory() {
         initComponents();
-        mapList = new MapListTextPane();
-        mapList.addActionListener((e)->{ crearProducto(); });
-        mapList.setFormatter(new MapListTextPane.Formatter() {
-            @Override
-            public String format(Map<String, Object> m) {
-                StringBuilder sb = new StringBuilder();
-                sb.append(Util.lpad((Integer)m.get("#")+"",5,' '));
-                sb.append(" ");
-                sb.append(Util.rpad((String)m.get("codigo"),20,' '));
-                sb.append(Util.rpad((String)m.get("categoria"), 25, ' '));
-                sb.append(Util.rpad((String)m.get("nombre"),50,' '));
-                sb.append(Util.lpad(""+m.get("stock"),8,' '));
-                sb.append(Util.lpad(""+m.get("min_stock"), 8, ' '));
-                try{
-                    sb.append(Util.lpad(Util.formatoMonto((Number)m.get("precio_compra")),10,' '));
-                }catch(Throwable err){
-                    sb.append(Util.lpad(""+m.get("precio_compra"),10,' '));
-                }
-                try{
-                    sb.append(Util.lpad(Util.formatoMonto((Number)m.get("precio_venta")),10,' '));
-                }catch(Throwable err){
-                    sb.append(Util.lpad(""+m.get("precio_venta"),10,' '));
-                }
-                sb.append(" ");
-                sb.append(Util.rpad((String)m.get("activo"),10,' '));
-                return sb.toString();
-            }
-
-            @Override
-            public String header() {
-                return "No.   Codigo              Categoria                Nombre                                            "
-                    + "   Stock Min stk    Compra     Venta Estado    ";
-            }
-
-            @Override
-            public String footer() {
-                return "--";
-            }
-        });
-        
-        this.panelProductItems.setLayout(new BoxLayout(this.panelProductItems,BoxLayout.Y_AXIS));
-        
-        this.panelProductItems.add(mapList);
+        crearTabla();
+        aplicarEstilo();
         
         this.db = new Productos();
         txPageSize.setText(Resources.p("app.product.page.size"));
-        jScrollPane1.getViewport().setBackground(Color.white);
+    }
+
+    private void crearTabla() {
+        modelo = new DefaultTableModel(new Object[]{"No.", "Código", "Categoría", "Nombre", "Stock",
+            "Mínimo", "Compra", "Venta", "Vencimiento", "Estado"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        tabla = new JTable(modelo) {
+            /** Si las columnas ya no caben ni un poco comprimidas, se desplaza a lo ancho. */
+            @Override
+            public boolean getScrollableTracksViewportWidth() {
+                return getParent() == null || getParent().getWidth() >= getPreferredSize().width * 0.8;
+            }
+
+            @Override
+            protected void paintComponent(java.awt.Graphics g) {
+                super.paintComponent(g);
+                if (getRowCount() == 0 && allProducts != null) {
+                    String texto = allProducts.isEmpty() ? "Aún no hay productos registrados"
+                            : "Ningún producto coincide con la búsqueda y los filtros";
+                    g.setColor(Estilos.TEXTO_SUAVE);
+                    javax.swing.plaf.basic.BasicGraphicsUtils.drawString(this, (java.awt.Graphics2D) g, texto,
+                            (getWidth() - g.getFontMetrics().stringWidth(texto)) / 2f, getRowHeight() * 2f);
+                }
+            }
+        };
+        Estilos.tabla(tabla);
+        Estilos.anchos(tabla, 45, 95, 130, 330, 70, 65, 90, 90, 105, 85);
+        tabla.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        orden = new Estilos.OrdenExterno(modelo, this::ordenarPorColumna);
+        tabla.setRowSorter(orden);
+
+        var columnas = tabla.getColumnModel();
+        for (int c : new int[]{0, 5, 6, 7}) {
+            columnas.getColumn(c).setCellRenderer(new Estilos.CeldaNumero());
+        }
+        columnas.getColumn(4).setCellRenderer(new Estilos.CeldaEtiqueta(SwingConstants.RIGHT,
+                (e, v) -> e.mostrar(Estilos.numero(v[0]), tonoStock(pagina.get((Integer) v[1])))));
+        columnas.getColumn(8).setCellRenderer(new Estilos.CeldaEtiqueta(SwingConstants.LEFT,
+                (e, v) -> e.mostrar(Util.formatFecha(v[0]), tonoVencimiento(v[0]))));
+        columnas.getColumn(9).setCellRenderer(new Estilos.CeldaEtiqueta(SwingConstants.LEFT,
+                (e, v) -> e.mostrar(valorTexto(v[0]), Estilos.tonoEstado(v[0]))));
+
+        tabla.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    crearProducto();
+                }
+            }
+        });
+        tabla.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "editarProducto");
+        tabla.getActionMap().put("editarProducto", new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                crearProducto();
+            }
+        });
+    }
+
+    private void aplicarEstilo() {
+        Estilos.normalizar(this);
+        cbOrden.setModel(new DefaultComboBoxModel<>(ORDENES.keySet().toArray(new String[0])));
+        Estilos.ayuda(tFiltro, "Nombre, descripción o código");
+        jButton1.setText("Historial");
+        jButton1.setToolTipText("Historial de cambios de stock");
+        jLabel2.setText("Buscar:");
+        jButton2.setIcon(new NavigationIcon(NavigationIcon.Type.ADD));
+        Estilos.principal(jButton2);
+        btPaginaAnterior.setIcon(new NavigationIcon(NavigationIcon.Type.PREVIOUS));
+        btPaginaSiguiente.setIcon(new NavigationIcon(NavigationIcon.Type.NEXT));
+        jLabel1.setText("Por página:");
+        txPageSize.setColumns(4);
+        cbOrden.setMaximumRowCount(12);
+        lPagina.setText("");
+        jScrollPane1.setBorder(null);
+        jScrollPane1.updateUI();
+        jScrollPane1.setViewportView(tabla);
+
+        toolbar.removeAll();
+        toolbar.setLayout(new GridLayout(3, 1, 0, 8));
+        JButton btPedido = new JButton("Ingresar pedido");
+        btPedido.setToolTipText("Sumar al stock los productos recibidos en un pedido");
+        btPedido.addActionListener(e -> {
+            if (DialogPedido.mostrar(MinistoreDesktop.getMainFrame())) {
+                refresh();
+            }
+        });
+        cbCategoria.addActionListener(e -> filtrarSiNoCambia());
+        cbProveedor.addActionListener(e -> filtrarSiNoCambia());
+        cbAlerta.addActionListener(e -> filtrarSiNoCambia());
+        btLimpiarFiltros.addActionListener(e -> mostrarAlerta(Alerta.TODOS));
+        toolbar.add(Estilos.barra(jLabel2, tFiltro, chbActivos, chbInactivos, jButton1, btPedido, jButton2));
+        toolbar.add(Estilos.barra(new JLabel("Mostrar:"), cbAlerta, cbCategoria, cbProveedor, btLimpiarFiltros));
+        toolbar.add(Estilos.barra(jLabel3, cbOrden, rbAscendente, rbDescendente, null,
+                jLabel1, txPageSize, lPagina, btPaginaAnterior, btPaginaSiguiente));
+
+        removeAll();
+        setLayout(new BorderLayout(0, Estilos.MARGEN));
+        setBorder(BorderFactory.createEmptyBorder(Estilos.MARGEN, Estilos.MARGEN, Estilos.MARGEN, Estilos.MARGEN));
+        add(toolbar, BorderLayout.NORTH);
+        add(jScrollPane1, BorderLayout.CENTER);
+    }
+
+    /** Mismo criterio que el reporte de stock bajo. */
+    static Estilos.Tono tonoStock(Map<String,Object> producto) {
+        if (!(producto.get("stock") instanceof Number stock)) {
+            return null;
+        }
+        if (stock.doubleValue() <= 0) {
+            return Estilos.Tono.PELIGRO;
+        }
+        return producto.get("min_stock") instanceof Number min && stock.doubleValue() <= min.doubleValue()
+                ? Estilos.Tono.ALERTA : null;
+    }
+
+    /** Rojo si ya venció; ámbar si vence en los próximos 6 meses, como en el reporte. */
+    static Estilos.Tono tonoVencimiento(Object fecha) {
+        LocalDate vence = Util.parseFecha(Util.formatFecha(fecha));
+        if (vence == null) {
+            return null;
+        }
+        LocalDate hoy = LocalDate.now();
+        if (vence.isBefore(hoy)) {
+            return Estilos.Tono.PELIGRO;
+        }
+        return vence.isAfter(hoy.plusMonths(6)) ? null : Estilos.Tono.ALERTA;
+    }
+
+    private void ordenarPorColumna(int columna) {
+        ORDENES.forEach((texto, o) -> {
+            if (o.columna() != columna) {
+                return;
+            }
+            boolean misma = texto.equals(cbOrden.getSelectedItem());
+            boolean ascendente = !misma || !rbAscendente.isSelected();
+            (ascendente ? rbAscendente : rbDescendente).setSelected(true);
+            if (misma) {
+                filter();
+            } else {
+                cbOrden.setSelectedItem(texto); // dispara el filtro
+            }
+        });
     }
     
     
@@ -91,15 +270,57 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
 
 
     public void _refresh(){
-        this.categoriasCache = new Categorias().list(1, 3000).getData();
-        this.proveedoresCache = new Proveedores().list(1, 3000).getData();
-        allProducts = db.list(1, 10000).getData();
-        allProducts.forEach(m->{ m.put("normalized", normalizeProducto(m));  });
-        DialogProducto.getInst().fillComboBox(categoriasCache, proveedoresCache);
-        filter();
+        List<Map<String,Object>> categorias = new Categorias().list(1, 3000).getData();
+        List<Map<String,Object>> proveedores = new Proveedores().list(1, 3000).getData();
+        List<Map<String,Object>> productos = db.list(1, 10000).getData();
+        productos.forEach(m->{ m.put("normalized", normalizeProducto(m));  });
+        // La tabla solo se puede modificar desde el hilo de la interfaz
+        SwingUtilities.invokeLater(() -> {
+            this.categoriasCache = categorias;
+            this.proveedoresCache = proveedores;
+            this.allProducts = productos;
+            llenarFiltro(cbCategoria, TODAS_LAS_CATEGORIAS, categorias);
+            llenarFiltro(cbProveedor, TODOS_LOS_PROVEEDORES, proveedores);
+            filter();
+        });
     }
     
     
+    /** Actualiza las opciones y conserva la elegida, si todavía existe. */
+    private void llenarFiltro(JComboBox<ComboBoxItem> combo, ComboBoxItem todos, List<Map<String,Object>> datos){
+        cambiandoFiltros = true;
+        Object elegido = combo.getSelectedItem();
+        combo.removeAllItems();
+        combo.addItem(todos);
+        datos.forEach(m -> combo.addItem(new ComboBoxItem(m.get("id"), m, valorTexto(m.get("nombre")))));
+        combo.setSelectedItem(elegido);
+        cambiandoFiltros = false;
+    }
+
+    private void filtrarSiNoCambia(){
+        if(!cambiandoFiltros) filter();
+    }
+
+    /** Quita los demás filtros y muestra los productos activos que cumplen la alerta. */
+    void mostrarAlerta(Alerta alerta){
+        cambiandoFiltros = true;
+        tFiltro.setText("");
+        chbActivos.setSelected(true);
+        chbInactivos.setSelected(false);
+        cbCategoria.setSelectedIndex(0);
+        cbProveedor.setSelectedIndex(0);
+        cbAlerta.setSelectedItem(alerta);
+        cambiandoFiltros = false;
+        paginaActual = 1;
+        filter();
+    }
+
+    private static boolean coincide(JComboBox<ComboBoxItem> filtro, Object id){
+        ComboBoxItem elegido = (ComboBoxItem) filtro.getSelectedItem();
+        return elegido == null || elegido.getId() == null
+                || id != null && ((Number) id).longValue() == ((Number) elegido.getId()).longValue();
+    }
+
     public void filter(){
         
         if(allProducts == null) return;
@@ -117,6 +338,10 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
             
             String normalized = (String) p.get("normalized");
             if(!nt.isBlank() && (normalized == null || !normalized.contains(nt))) continue;
+            if(!((Alerta) cbAlerta.getSelectedItem()).incluye(p)
+                    || !coincide(cbCategoria, p.get("categoria_id"))
+                    || !coincide(cbProveedor, p.get("proveedor_id"))) continue;
+            agregarNombres(p);
             data.add(p);
         }
         
@@ -129,22 +354,14 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
     
     public void setProducts(List<Map<String,Object>> products){
         this.filteredProducts = products;
-       
+        btLimpiarFiltros.setEnabled(!tFiltro.getText().isBlank() || !chbActivos.isSelected() || chbInactivos.isSelected()
+                || cbAlerta.getSelectedIndex() > 0 || cbCategoria.getSelectedIndex() > 0 || cbProveedor.getSelectedIndex() > 0);
         
         if(this.filteredProducts != null && !this.filteredProducts.isEmpty()){
             
             int i=1;
             for(Map<String,Object> m: filteredProducts){
                 m.put("#", i);
-                
-                if(m.get("categoria_id") != null){
-                    Map info = findInCacheById(categoriasCache, ((Number)m.get("categoria_id")).intValue());
-                    if(info != null)  m.put("categoria", info.get("nombre"));
-                }
-                if(m.get("proveedor_id") != null){
-                    Map info = findInCacheById(proveedoresCache, ((Number)m.get("proveedor_id")).intValue());
-                    if(info != null) m.put("proveedor", info.get("nombre"));
-                }
                 i++;
             }
         }
@@ -152,6 +369,13 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
     }
     
     
+    private void agregarNombres(Map<String,Object> m){
+        Map<String,Object> categoria = findInCacheById(categoriasCache, m.get("categoria_id"));
+        Map<String,Object> proveedor = findInCacheById(proveedoresCache, m.get("proveedor_id"));
+        m.put("categoria", categoria == null ? null : categoria.get("nombre"));
+        m.put("proveedor", proveedor == null ? null : proveedor.get("nombre"));
+    }
+
     private Map<String,Object> findInCacheById(List<Map<String,Object>> cache, Object id){
         
         if(id == null || cache == null) return null;
@@ -189,10 +413,11 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
         int pageSize = getPageSize();
         
         
-        //this.mapList.setText("");
-        
         if(this.filteredProducts == null || this.filteredProducts.isEmpty()){
-            this.mapList.setText("");
+            this.lPagina.setText("Sin resultados");
+            this.btPaginaAnterior.setEnabled(false);
+            this.btPaginaSiguiente.setEnabled(false);
+            mostrarPagina(new ArrayList<>());
             return;
         }
         
@@ -222,13 +447,44 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
             end = filteredProducts.size();
         }
         
-        mapList.setData(this.filteredProducts.subList(start, end));
+        mostrarPagina(new ArrayList<>(this.filteredProducts.subList(start, end)));
+    }
+
+    private void mostrarPagina(List<Map<String,Object>> productos){
+        Map<String,Object> anterior = getSeleccionado();
+        Object idAnterior = anterior == null ? null : anterior.get("id");
+        modelo.setRowCount(0);
+        pagina = productos;
+        int seleccion = 0;
+        for(int i = 0; i < productos.size(); i++){
+            Map<String,Object> m = productos.get(i);
+            modelo.addRow(new Object[]{ m.get("#"), m.get("codigo"), m.get("categoria"), m.get("nombre"),
+                m.get("stock"), m.get("min_stock"), monto(m.get("precio_compra")), monto(m.get("precio_venta")),
+                m.get("fecha_vencimiento"), m.get("activo") });
+            if(idAnterior != null && idAnterior.equals(m.get("id"))) seleccion = i;
+        }
+        if(!productos.isEmpty()){
+            tabla.setRowSelectionInterval(seleccion, seleccion);
+            tabla.scrollRectToVisible(tabla.getCellRect(seleccion, 0, true));
+        }
+        Orden o = ORDENES.get((String) cbOrden.getSelectedItem());
+        orden.setSortKeys(o == null || o.columna() < 0 ? null : List.of(new RowSorter.SortKey(o.columna(),
+                rbAscendente.isSelected() ? SortOrder.ASCENDING : SortOrder.DESCENDING)));
+    }
+
+    private static String monto(Object valor){
+        return valor instanceof Number n ? Util.formatoMonto(n) : valorTexto(valor);
+    }
+
+    private Map<String,Object> getSeleccionado(){
+        int fila = tabla.getSelectedRow();
+        return fila < 0 || fila >= pagina.size() ? null : pagina.get(fila);
     }
     
     
     public void crearProducto(){
-        if(mapList.getSelectedElement() ==null) return;
-        Map<String,Object> prd = mapList.getSelectedElement();
+        Map<String,Object> prd = getSeleccionado();
+        if(prd == null) return;
         int res = DialogProducto.getInst().showEditDialog(((Number)prd.get("id")).intValue());
         if(res == DialogProducto.UPDATED){
             Map<String,Object> cached = findInCacheById(allProducts, prd.get("id"));
@@ -263,27 +519,13 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
     
     private void orderProducts(List<Map<String,Object>> productList){
 
-        String orden  = (String)this.cbOrden.getSelectedItem();
-        String orderBy;
-        
-        if(orden.equalsIgnoreCase("Ordenar por nombre")){
-            orderBy = "nombre";
-        }else if(orden.equalsIgnoreCase("Ordenar por stock")){
-            orderBy = "stock";
-        }else if(orden.equalsIgnoreCase("Ordenar por categoria")){
-            orderBy = "categoria_id";
-        }else if(orden.equalsIgnoreCase("Ordenar por precio de compra")){
-            orderBy = "precio_compra";
-        }else if(orden.equalsIgnoreCase("Ordenar por precio de venta")){
-            orderBy = "precio_venta";
-        }else if(orden.equalsIgnoreCase("Ordenar por proveedor")){
-            orderBy = "proveedor_id";
-        }else if(orden.equalsIgnoreCase("Ordenar por codigo")){
-            orderBy = "codigo";
-        }else{
-            orderBy = "id";
-        }        
-        Util.ordenarListMap(productList, orderBy, rbAscendente.isSelected());
+        Orden o = ORDENES.get((String) this.cbOrden.getSelectedItem());
+        String campo = o == null ? "id" : o.campo();
+        // Los productos sin valor van siempre al final
+        List<Map<String,Object>> sinValor = new ArrayList<>();
+        productList.removeIf(m -> m.get(campo) == null && sinValor.add(m));
+        Util.ordenarListMap(productList, campo, rbAscendente.isSelected());
+        productList.addAll(sinValor);
     }
     
     
@@ -414,7 +656,7 @@ public class PanelInventory extends javax.swing.JPanel implements PanelInterface
         jLabel3.setText("Ordenar:");
 
         cbOrden.setBackground(new java.awt.Color(242, 242, 242));
-        cbOrden.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Ordenar por nombre", "Ordenar por stock", "Ordenar por categoria", "Ordenar por proveedor", "Ordenar por codigo", "Ordenar por precio de compra", "Ordenar por precio de venta", " " }));
+        cbOrden.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "Ordenar por nombre", "Ordenar por stock", "Ordenar por categoría", "Ordenar por proveedor", "Ordenar por código", "Ordenar por precio de compra", "Ordenar por precio de venta", " " }));
         cbOrden.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 cbOrdenActionPerformed(evt);

@@ -1,10 +1,12 @@
 package com.lasopro.ministore.desktop;
 
-import com.lasopro.ministore.db.Proveedores;
+import com.lasopro.ministore.util.Util;
 import java.awt.BorderLayout;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +26,7 @@ public class DialogHistoricoPedido extends JDialog {
 
     private JComboBox<ComboBoxItem> cbProveedor;
     private JTextField tNumeroPedido;
+    private JTextField tFechaPedido;
     private JLabel lStockActual;
     private JLabel lNuevoStock;
     private Map<String, Object> result;
@@ -37,12 +40,12 @@ public class DialogHistoricoPedido extends JDialog {
 
     private void initComponents() {
         setTitle("Datos del pedido");
-        setBackground(java.awt.Color.WHITE);
+        setBackground(Estilos.FONDO);
         setDefaultCloseOperation(JDialog.HIDE_ON_CLOSE);
 
         JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBackground(java.awt.Color.WHITE);
-        panel.setBorder(new EmptyBorder(12, 12, 12, 12));
+        panel.setBackground(Estilos.FONDO);
+        panel.setBorder(new EmptyBorder(16, 20, 8, 20));
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(4, 4, 4, 4);
@@ -51,6 +54,8 @@ public class DialogHistoricoPedido extends JDialog {
 
         cbProveedor = new JComboBox<>();
         tNumeroPedido = new JTextField(20);
+        tFechaPedido = new JTextField(20);
+        tFechaPedido.setToolTipText("Opcional, formato dd/mm/aaaa");
         lStockActual = new JLabel("-");
         lNuevoStock = new JLabel("-");
 
@@ -89,18 +94,33 @@ public class DialogHistoricoPedido extends JDialog {
         gbc.gridx = 0;
         gbc.gridy = row;
         gbc.weightx = 0;
-        panel.add(new JLabel("Numero de pedido:"), gbc);
+        panel.add(new JLabel("Número de pedido:"), gbc);
 
         gbc.gridx = 1;
         gbc.weightx = 1;
         panel.add(tNumeroPedido, gbc);
+        row++;
+
+        gbc.gridx = 0;
+        gbc.gridy = row;
+        gbc.weightx = 0;
+        panel.add(new JLabel("Fecha de pedido:"), gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1;
+        panel.add(tFechaPedido, gbc);
 
         JPanel buttons = new JPanel();
-        buttons.setBackground(java.awt.Color.WHITE);
+        buttons.setBackground(Estilos.FONDO);
         JButton bAceptar = new JButton("Aceptar");
         JButton bCancelar = new JButton("Cancelar");
-        buttons.add(bAceptar);
+        buttons.setBorder(new EmptyBorder(0, 0, 8, 0));
         buttons.add(bCancelar);
+        buttons.add(bAceptar);
+        Estilos.principal(bAceptar);
+        Estilos.ayuda(tFechaPedido, "dd/mm/aaaa (opcional)");
+        SelectorFecha.instalar(tFechaPedido);
+        cbProveedor.setRenderer(new Estilos.OpcionPendiente("Seleccionar proveedor..."));
 
         bAceptar.addActionListener(e -> aceptar());
         bCancelar.addActionListener(e -> cancelar());
@@ -114,7 +134,6 @@ public class DialogHistoricoPedido extends JDialog {
     
 
     public void fillProveedores(List<Map<String, Object>> proveedores) {
-        proveedores = (new Proveedores()).list(1, 500).getData();
         cbProveedor.removeAllItems();
         proveedores.forEach(m -> cbProveedor.addItem(new ComboBoxItem(m.get("id"), m, (String) m.get("nombre"))));
     }
@@ -124,9 +143,17 @@ public class DialogHistoricoPedido extends JDialog {
             javax.swing.JOptionPane.showMessageDialog(this, "Debe seleccionar un proveedor", "Validación", javax.swing.JOptionPane.ERROR_MESSAGE);
             return;
         }
+        LocalDate fechaPedido;
+        try {
+            fechaPedido = Util.parseFecha(tFechaPedido.getText());
+        } catch (DateTimeParseException e) {
+            javax.swing.JOptionPane.showMessageDialog(this, "La fecha de pedido debe ser una fecha válida con formato dd/mm/aaaa, o quedar vacía", "Validación", javax.swing.JOptionPane.ERROR_MESSAGE);
+            return;
+        }
         result = new HashMap<>();
         result.put("proveedor_id", ((ComboBoxItem) cbProveedor.getSelectedItem()).getId());
         result.put("numero_pedido", tNumeroPedido.getText());
+        result.put("fecha_pedido", fechaPedido);
         result.put("stock_actual", stockActual);
         result.put("nuevo_stock", nuevoStock);
         setVisible(false);
@@ -137,10 +164,15 @@ public class DialogHistoricoPedido extends JDialog {
         setVisible(false);
     }
 
-    public Map<String, Object> showDialog(Double stockActual, Double nuevoStock) {
+    public Map<String, Object> showDialog(Double stockActual, Double nuevoStock, Object proveedorId) {
         result = null;
         this.stockActual = stockActual;
         this.nuevoStock = nuevoStock;
+        // Propone el proveedor del producto; si no está en la lista, queda sin selección.
+        cbProveedor.setSelectedItem(null);
+        if (proveedorId != null) {
+            cbProveedor.setSelectedItem(new ComboBoxItem(proveedorId));
+        }
         lStockActual.setText(formatStock(stockActual));
         lNuevoStock.setText(formatStock(nuevoStock));
         setVisible(true);

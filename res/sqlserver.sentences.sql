@@ -20,8 +20,8 @@ query.usuario.update=\
 
 query.historico-inventario.insert=\
     INSERT INTO historico_inventario \
-      (fecha, proveedor_id, numero_pedido, accion, [user], stock_actual, nuevo_stock, producto_id) \
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (fecha, proveedor_id, numero_pedido, accion, [user], stock_actual, nuevo_stock, producto_id, fecha_pedido) \
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 
 query.venta-detalle.list-finalized-by-producto=\
     SELECT v.fecha, d.cantidad \

@@ -98,7 +98,7 @@ public final class DialogInitialSetup extends JDialog {
         JPanel content = new JPanel(new BorderLayout(12, 12));
         content.setBorder(BorderFactory.createEmptyBorder(16, 16, 12, 16));
 
-        stepLabel.setFont(stepLabel.getFont().deriveFont(Font.BOLD, 20f));
+        Estilos.estilo(stepLabel, "font:bold +6");
         content.add(stepLabel, BorderLayout.NORTH);
 
         cardPanel.add(buildDatabaseStep(), "0");
@@ -119,6 +119,7 @@ public final class DialogInitialSetup extends JDialog {
                 updateStep();
             }
         });
+        Estilos.principal(nextButton);
         nextButton.addActionListener(event -> next());
         cancelButton.addActionListener(event -> {
             int answer = JOptionPane.showConfirmDialog(this,
@@ -192,7 +193,7 @@ public final class DialogInitialSetup extends JDialog {
         invoiceHeader.setWrapStyleWord(true);
         addRow(panel, 2, "Encabezado de factura", new JScrollPane(invoiceHeader));
         rutaImagenProducto.setToolTipText("Opcional. Ruta web (http://...) o carpeta local donde están las imágenes CODIGO.png / .jpg / .jpeg");
-        addRow(panel, 3, "Ruta imagenes productos", rutaImagenProducto);
+        addRow(panel, 3, "Ruta de imágenes de productos", rutaImagenProducto);
         return panel;
     }
 

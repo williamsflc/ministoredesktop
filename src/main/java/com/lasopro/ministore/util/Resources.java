@@ -129,7 +129,7 @@ public class Resources {
             List<Map<String,Object>> dbconf = (new DBUtils(MinistoreDesktop.log))
                     .queryAsMap(Resources.getDsName(), "select * from config");
             for(Map<String,Object> m : dbconf){
-                props.put(m.get("nombre"), m.get("valor"));
+                props.put(m.get("nombre"), m.get("valor") == null ? "" : m.get("valor"));
             }
         }catch(Throwable e){
             System.out.println("No se pudo obtener la configuración desde base de datos");

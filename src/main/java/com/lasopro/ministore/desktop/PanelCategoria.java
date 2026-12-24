@@ -26,6 +26,7 @@ public class PanelCategoria extends javax.swing.JPanel implements PanelInterface
      */
     public PanelCategoria() {
         initComponents();
+        aplicarEstilo();
         db = new Categorias();
         
         DefaultTableModel model = new DefaultTableModel();
@@ -53,16 +54,25 @@ public class PanelCategoria extends javax.swing.JPanel implements PanelInterface
          db.update(info);
          refresh();
          }catch(Throwable err){
-            JOptionPane.showMessageDialog(this, "Error al actualizar el categoria: "+err.getMessage(), "Error al actualizar categoria", JOptionPane.ERROR_MESSAGE);
-            MinistoreDesktop.log.err("Error al actualizar el categoria", err);
+            JOptionPane.showMessageDialog(this, "Error al actualizar la categoría: "+err.getMessage(), "Error al actualizar categoría", JOptionPane.ERROR_MESSAGE);
+            MinistoreDesktop.log.err("Error al actualizar la categoría", err);
         }
          
     }
     
     
+    private void aplicarEstilo() {
+        Estilos.normalizar(this);
+        Estilos.principal(btAgregar);
+        Estilos.formulario(jPanel1,
+                Estilos.fila(jLabel1, tNombre),
+                Estilos.fila(Estilos.barra(null, btAgregar)));
+        Estilos.catalogo(this, jPanel1, 480, jLabel2, tBuscar, btEliminar, jScrollPane1, tabla);
+    }
+
     @Override
     public final void refresh(){
-        MinistoreDesktop.runInThread("Actualizando categorias...", () -> {
+        MinistoreDesktop.runInThread("Actualizando categorías...", () -> {
             _refresh();
         });
     }
@@ -75,16 +85,11 @@ public class PanelCategoria extends javax.swing.JPanel implements PanelInterface
         }else{
             pr = db.search(1, 10000, text);
         }
-        DefaultTableModel model = (DefaultTableModel)tabla.getModel();
-        for(int i=model.getRowCount()-1 ; i>=0 ; i--){
-            model.removeRow(i);
+        java.util.List<Object[]> filas = new java.util.ArrayList<>();
+        for (Map<String, Object> p : pr.getData()) {
+            filas.add(new Object[]{ p.get("id"), p.get("nombre")  });
         }
-
-        for(Map<String,Object> p: pr.getData()){
-            model.addRow(new Object[]{ p.get("id"), p.get("nombre")  });
-        }
-
-        tabla.setModel(model);
+        Estilos.llenar(tabla, filas);
     }
     
 
@@ -110,7 +115,7 @@ public class PanelCategoria extends javax.swing.JPanel implements PanelInterface
         setBackground(new java.awt.Color(255, 255, 255));
 
         jPanel1.setBackground(new java.awt.Color(255, 255, 255));
-        jPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder("[+] Agregar categoría"));
+        jPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder("Agregar categoría"));
 
         jLabel1.setText("Nombre categoría:");
 
@@ -217,8 +222,8 @@ public class PanelCategoria extends javax.swing.JPanel implements PanelInterface
             info.put("nombre", tNombre.getText());
             db.insert(info);
         }catch(Throwable err){
-            JOptionPane.showMessageDialog(this, "Error al insertar el categoria: "+err.getMessage(), "Error al insertar categoria", JOptionPane.ERROR_MESSAGE);
-            MinistoreDesktop.log.err("Error al insertar el categoria", err);
+            JOptionPane.showMessageDialog(this, "Error al insertar la categoría: "+err.getMessage(), "Error al insertar categoría", JOptionPane.ERROR_MESSAGE);
+            MinistoreDesktop.log.err("Error al insertar la categoría", err);
         }
         refresh();
     }//GEN-LAST:event_btAgregarActionPerformed
@@ -230,7 +235,7 @@ public class PanelCategoria extends javax.swing.JPanel implements PanelInterface
     private void btEliminarActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btEliminarActionPerformed
         int selected = tabla.getSelectedRow();
         if(selected < 0){
-            JOptionPane.showMessageDialog(this, "Debe selecionar una categoría para eliminarlo");
+            JOptionPane.showMessageDialog(this, "Debe seleccionar una categoría para eliminarla");
             return;
         }
         int res = JOptionPane.showConfirmDialog(this, "¿Desea eliminar la categoría con nombre '"+tabla.getValueAt(selected, 1)+"' ?", "Eliminar categoría", JOptionPane.YES_NO_CANCEL_OPTION);

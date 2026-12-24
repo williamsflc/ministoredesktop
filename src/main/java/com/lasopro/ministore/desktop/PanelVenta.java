@@ -1,13 +1,24 @@
 package com.lasopro.ministore.desktop;
 
+import java.awt.BorderLayout;
+import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import com.lasopro.ministore.db.Clientes;
 import com.lasopro.ministore.db.DescXTotalVenta;
+import com.lasopro.ministore.db.FelDocumentos;
 import com.lasopro.ministore.db.Productos;
 import com.lasopro.ministore.db.VentaDetalle;
 import com.lasopro.ministore.db.Ventas;
+import com.lasopro.ministore.fel.FelConfig;
+import com.lasopro.ministore.fel.FelException;
+import com.lasopro.ministore.fel.FelServicio;
+import com.lasopro.ministore.fel.FelXml;
 import com.lasopro.ministore.util.Resources;
 import com.lasopro.ministore.util.Util;
-import java.awt.Color;
 import java.awt.Image;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
@@ -33,6 +44,7 @@ import javax.swing.AbstractAction;
 import javax.print.attribute.PrintRequestAttributeSet;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
+import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.JScrollBar;
@@ -69,6 +81,14 @@ public class PanelVenta extends javax.swing.JPanel {
     VentaDetalle dbVentaDetalle;
     
     PanelVentas parent;
+    private BotonesCantidad botonesCantidad;
+    private JPanel cobroRapido;
+    private final FelDocumentos dbFel = new FelDocumentos();
+    private final JButton btFel = new JButton();
+    /** FEL de la venta en pantalla; null si no tiene. */
+    private volatile Map<String,Object> fel;
+    /** No se pudo saber si la venta tiene FEL: no se ofrece generarla. */
+    private volatile boolean felDesconocida;
   
 
     /**
@@ -76,6 +96,7 @@ public class PanelVenta extends javax.swing.JPanel {
      */
     public PanelVenta() {
         initComponents();
+        aplicarEstilo();
         configurarAtajosTeclado();
         this.items = new ArrayList<>();
         this.dbProductos = new Productos();
@@ -115,14 +136,15 @@ public class PanelVenta extends javax.swing.JPanel {
 
             @Override
             public String header() {
-                String fecha = (infoVenta==null ? Util.dateTimeToInternalFormat(new Date()): 
-                Util.dateTimeToInternalFormat((Date) infoVenta.get("fecha")));
+                String fecha = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss").format(
+                        infoVenta==null ? new Date() : (Date) infoVenta.get("fecha"));
                 String asesor = (infoVenta==null ? MinistoreDesktop.getCurrentUser().getNombre(): (String)infoVenta.get("usuario_creo"));
-                
+                // Con FEL, el cliente es el que quedó en la factura
+                Map<String,Object> f = idVenta == null || fel == null || fel.get("numero_autorizacion") == null ? null : fel;
                 
                  return Resources.p("app.invoice.header").replace("${fecha_y_hora}", fecha)
-                         .replace("${nombre_cliente}", tNombre.getText())
-                         .replace("${nit_cliente}",tNit.getText())
+                         .replace("${nombre_cliente}", f == null ? tNombre.getText() : valorTexto(f.get("nombre_receptor")))
+                         .replace("${nit_cliente}", f == null ? tNit.getText() : valorTexto(f.get("id_receptor")))
                          .replace("${asesor}", asesor)
                          .replace("${recibo}", numeroRecibo())
                          + "\n" + Util.rpad("", 59, '-')
@@ -137,6 +159,7 @@ public class PanelVenta extends javax.swing.JPanel {
                 sb.append(" * Descuento:    ").append(Util.lpad("- "+tDescuento.getText(),  15, ' ')).append("\n");
                 sb.append(" * Total a pagar:").append(Util.lpad(tTotalAPagar.getText(),15, ' ')).append("\n"); 
                 String pie = Resources.p("app.invoice.footer");
+                sb.append(textoFel());
                 sb.append(pie == null ? "" : pie.replace("${recibo}", numeroRecibo()));
                 return sb.toString();
             }
@@ -151,15 +174,24 @@ public class PanelVenta extends javax.swing.JPanel {
         }catch(Exception err){}
         
         
+        this.tTarjeta.addKeyListener(new KeyAdapter(){
+            @Override
+            public void keyReleased(KeyEvent e) {
+                refrescarValores();
+            }
+        });
+        this.tTarjeta.addFocusListener(new FocusAdapter(){
+            @Override
+            public void focusGained(FocusEvent e) {
+                tTarjeta.selectAll();
+            }
+        });
+        
         this.tNit.addKeyListener(new KeyAdapter(){
             @Override
             public void keyReleased(KeyEvent ke) {
                 String nitNorm = Util.normalizarDocumento(tNit.getText());
-                if("CF".equals(nitNorm) || Util.validarNIT(tNit.getText())){
-                    tNit.setBorder(BorderFactory.createLineBorder(Color.GREEN));
-                }else{
-                    tNit.setBorder(BorderFactory.createLineBorder(Color.RED));
-                }
+                Estilos.marcarValido(tNit, Util.validarDocumento(nitNorm));
                 
                 if(ke.getKeyCode() == KeyEvent.VK_ENTER){
                     buscarCliente();
@@ -202,13 +234,7 @@ public class PanelVenta extends javax.swing.JPanel {
             @Override
             public void keyBufferedReleased(KeyEvent ke, String bufferedKeys) {
                 try {
-                    Map<String,Object> info = mapListTextPane1.getSelectedElement();
-                    if(info == null) return;
-                    Double cantidad  =Double.valueOf(bufferedKeys);
-                    info.put("cantidad", cantidad);
-                    info.put("total", cantidad*(Double)info.get("precio"));
-                    mapListTextPane1.setData(mapListTextPane1.getData());
-                    refrescarValores();
+                    establecerCantidad(mapListTextPane1.getSelectedElement(), Double.parseDouble(bufferedKeys));
                 } catch (Exception e) {}
             }
         });
@@ -216,7 +242,7 @@ public class PanelVenta extends javax.swing.JPanel {
             @Override
             public void keyReleased(KeyEvent ke) {
                 if(ke.getKeyCode() == KeyEvent.VK_DELETE){
-                    eliminarProducto();
+                    eliminarProducto(mapListTextPane1.getSelectedElement());
                 }
             }
             
@@ -226,7 +252,177 @@ public class PanelVenta extends javax.swing.JPanel {
         
     }
 
+    /**
+     * Total siempre visible arriba, botones siempre visibles abajo y el resto del
+     * cobro desplazable, para que nada quede cortado en pantallas bajas.
+     */
+    private void aplicarEstilo() {
+        Estilos.normalizar(this);
+        Estilos.principal(btFinalizar);
+        Estilos.peligro(btAbortarVenta);
+        Estilos.peligro(btAnularVenta);
+        Estilos.ayuda(suggestTextField1, "Código o nombre del producto");
+        Estilos.estilo(suggestTextField1, "font:+3");
+        Estilos.estilo(tCantidad, "font:+3");
+        tCantidad.setColumns(4);
+        Estilos.estilo(tEfectivo, "font:bold +4");
+        Estilos.estilo(tTarjeta, "font:bold +4");
+        Estilos.estilo(tCambio, "font:bold +4");
+        Estilos.estilo(tTotal, "font:+2");
+        Estilos.estilo(tDescuento, "font:+2");
+        for (JTextField t : new JTextField[]{tTotal, tDescuento, tTotalAPagar, tEfectivo, tTarjeta, tCambio, tDescuentoSobreTotal}) {
+            t.setPreferredSize(null);
+            t.setMinimumSize(null);
+        }
+        for (JTextField t : new JTextField[]{tTotal, tDescuento, tTotalAPagar, tCambio}) {
+            t.setOpaque(false);
+            t.setBorder(BorderFactory.createEmptyBorder(2, 0, 2, 0));
+        }
+
+        // Total a pagar
+        Estilos.estilo(tTotalAPagar, "font:bold +21");
+        tTotalAPagar.setForeground(Estilos.PRIMARIO_OSCURO);
+        Estilos.estilo(jLabel5, "font:bold +1");
+        jLabel5.setForeground(Estilos.PRIMARIO_OSCURO);
+        JPanel total = new JPanel(new BorderLayout());
+        total.setBackground(Estilos.PRIMARIO_SUAVE);
+        total.setBorder(BorderFactory.createEmptyBorder(10, 14, 6, 14));
+        Estilos.estilo(total, "arc:12");
+        total.add(jLabel5, BorderLayout.NORTH);
+        total.add(tTotalAPagar, BorderLayout.CENTER);
+
+        // Detalle del cobro
+        lPorqueDescuentoSobreTotal.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+        Estilos.formulario(panelDescuentoSobreTotal,
+                Estilos.fila(lDescuentoSobreTotal, tDescuentoSobreTotal),
+                Estilos.fila(lPorqueDescuentoSobreTotal),
+                Estilos.fila(tDescuentoDetalle));
+        cobroRapido = new JPanel(new java.awt.GridLayout(1, 0, 6, 0));
+        cobroRapido.setOpaque(false);
+        for (int monto : new int[]{0, 50, 100, 200}) {
+            JButton b = new JButton(monto == 0 ? "Exacto" : String.valueOf(monto));
+            b.setFocusable(false);
+            b.setMargin(new Insets(4, 2, 4, 2));
+            Estilos.estilo(b, "minimumWidth:0");
+            b.setToolTipText(monto == 0 ? "El cliente paga el monto exacto en efectivo" : "El cliente paga con " + monto + " en efectivo");
+            b.addActionListener(e -> cobrarConEfectivo(monto));
+            cobroRapido.add(b);
+        }
+        JPanel cobro = new JPanel();
+        cobro.setBackground(Estilos.FONDO);
+        cobro.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 6));
+        Estilos.formulario(cobro,
+                Estilos.fila(jLabel4, cbDescuento),
+                Estilos.fila(panelDescuentoSobreTotal),
+                Estilos.fila(jLabel2, tTotal),
+                Estilos.fila(jLabel3, tDescuento),
+                Estilos.fila(lEfectivo, tEfectivo),
+                Estilos.fila(cobroRapido),
+                Estilos.fila(lTarjeta, tTarjeta),
+                Estilos.fila(jLabel10, tCambio),
+                Estilos.fila(Estilos.barra(chbFactura, null, chbEnviar)),
+                Estilos.fila(lNit, tNit),
+                Estilos.fila(lNombre, tNombre),
+                Estilos.fila(lTelefono, tTelefono),
+                Estilos.fila(lCorreo, tCorreo),
+                Estilos.fila(lDirecicon, tDireccion));
+        FocusAdapter mostrarCampo = new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent e) {
+                JComponent c = (JComponent) e.getComponent();
+                c.scrollRectToVisible(new java.awt.Rectangle(0, 0, c.getWidth(), c.getHeight()));
+            }
+        };
+        for (JTextField t : new JTextField[]{tDescuentoSobreTotal, tDescuentoDetalle, tEfectivo, tTarjeta,
+            tNit, tNombre, tTelefono, tCorreo, tDireccion}) {
+            t.addFocusListener(mostrarCampo);
+        }
+        JScrollPane scrollCobro = new JScrollPane(cobro,
+                JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollCobro.setBorder(BorderFactory.createEmptyBorder());
+        scrollCobro.getVerticalScrollBar().setUnitIncrement(16);
+
+        // Abortar y Anular nunca se muestran a la vez: comparten lugar
+        JPanel botones = new JPanel(new GridBagLayout());
+        botones.setOpaque(false);
+        GridBagConstraints g = new GridBagConstraints();
+        g.fill = GridBagConstraints.BOTH;
+        g.weightx = 1;
+        g.gridwidth = 2;
+        g.ipady = 10;
+        g.insets = new Insets(0, 0, 8, 0);
+        botones.add(btFinalizar, g);
+        // Finalizar y FEL nunca se muestran a la vez: comparten lugar
+        Estilos.principal(btFel);
+        btFel.setVisible(false);
+        btFel.addActionListener(e -> accionFel());
+        botones.add(btFel, g);
+        g.gridwidth = 1;
+        g.gridy = 1;
+        g.ipady = 4;
+        g.insets = new Insets(0, 0, 0, 4);
+        botones.add(jButton1, g);
+        g.gridx = 1;
+        g.insets = new Insets(0, 4, 0, 0);
+        botones.add(btAbortarVenta, g);
+        botones.add(btAnularVenta, g);
+
+        panelPagar.removeAll();
+        panelPagar.setBorder(null);
+        panelPagar.setLayout(new BorderLayout(0, Estilos.MARGEN));
+        panelPagar.add(total, BorderLayout.NORTH);
+        panelPagar.add(scrollCobro, BorderLayout.CENTER);
+        panelPagar.add(botones, BorderLayout.SOUTH);
+        Runnable ajustarAncho = () -> panelPagar.setPreferredSize(
+                new java.awt.Dimension(Math.max(310, cobro.getPreferredSize().width + 14), 0));
+        ajustarAncho.run();
+        panelPagar.addPropertyChangeListener("font", e -> SwingUtilities.invokeLater(ajustarAncho));
+
+        // Comprobante
+        mapListTextPane1.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        botonesCantidad = new BotonesCantidad(mapListTextPane1, this::cambiarCantidad);
+        jScrollPane1.setBorder(null);
+        jScrollPane1.updateUI();
+        jScrollPane1.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                ajustarLetraComprobante();
+            }
+        });
+        JPanel busqueda = new JPanel(new BorderLayout(8, 0));
+        busqueda.setOpaque(false);
+        busqueda.add(jLabel1, BorderLayout.WEST);
+        busqueda.add(suggestTextField1, BorderLayout.CENTER);
+        busqueda.add(Estilos.barra(jLabel6, tCantidad), BorderLayout.EAST);
+        JPanel comprobante = new JPanel(new BorderLayout(0, Estilos.MARGEN));
+        comprobante.setOpaque(false);
+        comprobante.add(busqueda, BorderLayout.NORTH);
+        comprobante.add(jScrollPane1, BorderLayout.CENTER);
+
+        removeAll();
+        setLayout(new BorderLayout(Estilos.MARGEN * 2, 0));
+        add(comprobante, BorderLayout.CENTER);
+        add(panelPagar, BorderLayout.EAST);
+    }
+
+    /** Usa la letra más grande (hasta 16) con la que las líneas del comprobante no se parten. */
+    private void ajustarLetraComprobante() {
+        // Siempre se reserva la barra de desplazamiento, para que la letra no cambie cuando aparece
+        int ancho = jScrollPane1.getWidth() - 24 - jScrollPane1.getVerticalScrollBar().getPreferredSize().width
+                - (jScrollPane1.getRowHeader() == null || jScrollPane1.getRowHeader().getView() == null ? 0
+                        : botonesCantidad.getPreferredSize().width);
+        int size = 16;
+        while (size > 10 && mapListTextPane1.getFontMetrics(
+                new Font(Estilos.FUENTE_FIJA, Font.PLAIN, size)).charWidth('-') * 60 > ancho) {
+            size--;
+        }
+        if (mapListTextPane1.getFont().getSize() != size) {
+            mapListTextPane1.setFont(new Font(Estilos.FUENTE_FIJA, Font.PLAIN, size));
+        }
+    }
+
     private void configurarAtajosTeclado() {
+        lNit.setText("NIT / CUI:");
         btFinalizar.setText("Finalizar [F1]");
         btAbortarVenta.setText("Abortar [F2]");
         jButton1.setText("Imprimir [F3]");
@@ -236,6 +432,7 @@ public class PanelVenta extends javax.swing.JPanel {
         registrarAtajo(KeyEvent.VK_F2, "abortarVenta", btAbortarVenta);
         registrarAtajo(KeyEvent.VK_F3, "imprimirVenta", jButton1);
         registrarAtajo(KeyEvent.VK_F4, "anularVenta", btAnularVenta);
+        registrarAtajo(KeyEvent.VK_F7, "felVenta", btFel);
     }
 
     private void registrarAtajo(int keyCode, String actionName, javax.swing.JButton button) {
@@ -284,8 +481,31 @@ public class PanelVenta extends javax.swing.JPanel {
                 tCorreo.setText("");
                 tTelefono.setText("");
                 tDireccion.setText("");
+                buscarNombreEnSat(nit);
             }
         }
+    }
+
+    /** Completa el nombre de un cliente nuevo, si FEL está habilitado. */
+    private void buscarNombreEnSat(String documento) {
+        if (!FelConfig.emisionHabilitada() || !Util.validarDocumento(documento) || !FelConfig.actual().completa()) {
+            return;
+        }
+        MinistoreDesktop.runInThread("Consultando nombre del cliente...", () -> {
+            String nombre;
+            try {
+                nombre = FelServicio.nombreReceptor(documento);
+            } catch (RuntimeException e) {
+                MinistoreDesktop.log.info("No se obtuvo el nombre del cliente: " + e.getMessage());
+                return;
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (ventaEnCurso && tNombre.getText().isBlank() && documento.equals(Util.normalizarDocumento(tNit.getText()))) {
+                    tNombre.setText(nombre);
+                    refrescarValores();
+                }
+            });
+        });
     }
 
     private void habilitarCamposFacturacion(boolean editable) {
@@ -343,9 +563,145 @@ public class PanelVenta extends javax.swing.JPanel {
 
     
     
+    /** Muestra los controles que solo sirven mientras se arma una venta. */
+    private void mostrarControlesDeVenta(boolean editable){
+        if(!SwingUtilities.isEventDispatchThread()){
+            SwingUtilities.invokeLater(() -> mostrarControlesDeVenta(editable));
+            return;
+        }
+        jScrollPane1.setRowHeaderView(editable ? botonesCantidad : null);
+        ajustarLetraComprobante();
+        cobroRapido.setVisible(editable && tEfectivo.isVisible());
+        String moneda = Resources.p("app.currency");
+        for(java.awt.Component c : cobroRapido.getComponents()){
+            JButton b = (JButton) c;
+            String monto = b.getText().replaceAll("\\D", "");
+            if(!monto.isEmpty()) b.setText((moneda == null ? "" : moneda.replaceAll("\\d", "")) + monto);
+        }
+    }
+
+    /** @param monto billete recibido, o 0 para el monto exacto */
+    private void cobrarConEfectivo(int monto){
+        if(!ventaEnCurso || isProcesando()) return;
+        double efectivo = monto;
+        if(monto == 0){
+            double tarjeta = 0;
+            try {
+                tarjeta = Double.parseDouble(tTarjeta.getText().trim());
+            } catch (NumberFormatException e) {}
+            efectivo = Math.max(0, getTotalAPagar() - tarjeta);
+        }
+        tEfectivo.setText(Util.formatDecimal(efectivo));
+        refrescarValores();
+    }
+
+    private boolean isEditable(){
+        return ventaEnCurso && idVenta == null && !isProcesando();
+    }
+
+    /** Mientras se guarda la venta no se puede modificar ni poner en espera. */
+    boolean isProcesando(){
+        return !btFinalizar.isEnabled();
+    }
+
+    private void cambiarCantidad(Map<String,Object> item, int unidades){
+        establecerCantidad(item, ((Number) item.get("cantidad")).doubleValue() + unidades);
+    }
+
+    private void establecerCantidad(Map<String,Object> item, double cantidad){
+        if(item == null || !isEditable()) return;
+        if(cantidad <= 0){
+            eliminarProducto(item);
+            return;
+        }
+        if(cantidad > ((Number) item.get("cantidad")).doubleValue() && !hayStock(item, cantidad)) return;
+        double descuento = item.get("descuento") == null ? 0d : ((Number) item.get("descuento")).doubleValue();
+        item.put("cantidad", cantidad);
+        item.put("total", cantidad * (((Number) item.get("precio")).doubleValue() - descuento));
+        // Al redibujar el comprobante se conserva la parte que se estaba viendo
+        java.awt.Point vista = jScrollPane1.getViewport().getViewPosition();
+        refrescarValores();
+        SwingUtilities.invokeLater(() -> jScrollPane1.getViewport().setViewPosition(vista));
+    }
+
+    /** Avisa y devuelve false si las existencias no alcanzan. */
+    private boolean hayStock(Map<String,Object> item, double cantidad){
+        Object stock = item.get("stock");
+        if(products != null){
+            for(Map<String,Object> p : products){
+                if(p.get("id") != null && p.get("id").equals(item.get("id"))) stock = p.get("stock");
+            }
+        }
+        double disponible = stock == null ? 0d : ((Number) stock).doubleValue();
+        if(cantidad <= disponible) return true;
+        JOptionPane.showMessageDialog(this,
+                "Stock insuficiente para " + item.get("nombre")
+                        + ". Disponible: " + Util.formatDecimal(disponible)
+                        + ", solicitado: " + Util.formatDecimal(cantidad),
+                "Stock insuficiente", JOptionPane.WARNING_MESSAGE);
+        return false;
+    }
+
+    /** Venta sin finalizar que se guarda en memoria para continuarla después. */
+    static final class VentaEnEspera {
+        private final Date hora = new Date();
+        private List<Map<String,Object>> items;
+        private String[] textos;
+        private Object descuento;
+        private boolean factura;
+        private boolean enviar;
+        private boolean clienteEditable;
+        private double total;
+
+        String descripcion(){
+            return new SimpleDateFormat("HH:mm").format(hora) + "  ·  " + Util.formatoMonto(total)
+                    + "  ·  " + items.size() + (items.size() == 1 ? " producto" : " productos");
+        }
+    }
+
+    private JTextField[] camposDeVenta(){
+        return new JTextField[]{tNit, tNombre, tTelefono, tCorreo, tDireccion, tEfectivo, tTarjeta,
+            tDescuentoSobreTotal, tDescuentoDetalle};
+    }
+
+    /** @return la venta en curso para continuarla después, o null si no tenía productos */
+    VentaEnEspera ponerEnEspera(){
+        VentaEnEspera v = new VentaEnEspera();
+        v.items = items;
+        JTextField[] campos = camposDeVenta();
+        v.textos = new String[campos.length];
+        for(int i = 0; i < campos.length; i++) v.textos[i] = campos[i].getText();
+        v.descuento = cbDescuento.getSelectedItem();
+        v.factura = chbFactura.isSelected();
+        v.enviar = chbEnviar.isSelected();
+        v.clienteEditable = tNombre.isEnabled();
+        v.total = getTotalAPagar();
+        this.ventaEnCurso = false;
+        this.items = new ArrayList<>();
+        this.setVisible(false);
+        return v.items.isEmpty() ? null : v;
+    }
+
+    void continuar(VentaEnEspera v){
+        iniciarNuevaVenta();
+        this.items = v.items;
+        chbFactura.setSelected(v.factura);
+        chbEnviar.setSelected(v.enviar);
+        mostratDatosFacturacion(v.factura);
+        habilitarCamposFacturacion(v.clienteEditable);
+        cbDescuento.setSelectedItem(v.descuento);
+        JTextField[] campos = camposDeVenta();
+        for(int i = 0; i < campos.length; i++) campos[i].setText(v.textos[i]);
+        refrescarValores();
+    }
+
+
     public void iniciarNuevaVenta(){
         this.idVenta = null;
         this.infoVenta = null;
+        this.fel = null;
+        actualizarBotonFel();
+        Estilos.marcarValido(tNit, true);
         this.suggestTextField1.setEnabled(true);
         this.ventaEnCurso = true;
         this.items = new ArrayList<>();
@@ -380,12 +736,16 @@ public class PanelVenta extends javax.swing.JPanel {
         this.tNit.setEnabled(true);
         this.tDescuentoDetalle.setEnabled(true);
         habilitarCamposFacturacion(true);
+        mostrarControlesDeVenta(true);
         
     }
     
     
     public void mostrarVenta(Map<String,Object> info){
         this.idVenta = ((Number)info.get("id")).longValue();
+        Estilos.marcarValido(tNit, true);
+        Estilos.marcarValido(tEfectivo, true);
+        Estilos.marcarValido(tTarjeta, true);
         this.infoVenta = info;
         this.suggestTextField1.setEnabled(false);
         this.ventaEnCurso = false;
@@ -394,6 +754,8 @@ public class PanelVenta extends javax.swing.JPanel {
         this.btAbortarVenta.setVisible(false);
         this.btAnularVenta.setVisible("Finalizada".equalsIgnoreCase((String)info.get("estado")));
         this.btFinalizar.setVisible(false);
+        cargarFel();
+        mostrarControlesDeVenta(false);
         
         this.tEfectivo.setEnabled(false);
         this.tTarjeta.setEnabled(false);
@@ -405,6 +767,7 @@ public class PanelVenta extends javax.swing.JPanel {
         this.tDescuentoDetalle.setEnabled(false);
         
         this.tCambio.setText(Util.formatDecimal((Double)info.get("cambio")));
+        this.tCambio.setForeground(Estilos.EXITO);
         this.tCantidad.setText("1.0");
         this.tDescuentoSobreTotal.setText("0.0");
         this.tDescuento.setText(Util.formatDecimal((Double)info.get("descuento")));
@@ -468,6 +831,7 @@ public class PanelVenta extends javax.swing.JPanel {
     
     
     private void agregarProducto(Map<String,Object> selection){
+        if(selection == null || !isEditable()) return;
         try{
 
             String codigo = (String)selection.get("codigo");
@@ -485,15 +849,8 @@ public class PanelVenta extends javax.swing.JPanel {
             Double agregarCantidad = Double.valueOf(tCantidad.getText());
             tCantidad.setText("1.0");
 
-            Object stockObj = selection.get("stock");
-            double stockDisponible = stockObj == null ? 0d : ((Number) stockObj).doubleValue();
             Double cantidad = ((Number) it.get("cantidad")).doubleValue() + agregarCantidad;
-            if (cantidad > stockDisponible) {
-                JOptionPane.showMessageDialog(this,
-                        "Stock insuficiente para " + it.get("nombre")
-                                + ". Disponible: " + Util.formatDecimal(stockDisponible)
-                                + ", solicitado: " + Util.formatDecimal(cantidad),
-                        "Stock insuficiente", JOptionPane.WARNING_MESSAGE);
+            if (!hayStock(it, cantidad)) {
                 return;
             }
             if (nuevoItem) {
@@ -521,6 +878,7 @@ public class PanelVenta extends javax.swing.JPanel {
         calculaDescuento();
         this.calcularTotalAPagarYCambio();
         mapListTextPane1.setData(items);
+        botonesCantidad.actualizar();
     }
     
     
@@ -558,21 +916,22 @@ public class PanelVenta extends javax.swing.JPanel {
         Double efectivo = 0.0;
         try {
             efectivo = Double.parseDouble(tEfectivo.getText().trim());
-            tEfectivo.setBorder(BorderFactory.createLineBorder(Color.GREEN));
+            Estilos.marcarValido(tEfectivo, true);
         } catch (Exception e) {
-            tEfectivo.setBorder(BorderFactory.createLineBorder(Color.RED));
+            Estilos.marcarValido(tEfectivo, false);
         }
         
         Double tarjeta = 0.0;
         try {
             tarjeta = Double.parseDouble(tTarjeta.getText().trim());
-            tTarjeta.setBorder(BorderFactory.createLineBorder(Color.GREEN));
+            Estilos.marcarValido(tTarjeta, true);
         } catch (Exception e) {
-            tTarjeta.setBorder(BorderFactory.createLineBorder(Color.RED));
+            Estilos.marcarValido(tTarjeta, false);
         }
         
         Double cambio =  efectivo - (totalAPagar-tarjeta);
         tCambio.setText(Util.formatDecimal(cambio));
+        tCambio.setForeground(cambio < 0 ? Estilos.PELIGRO : Estilos.EXITO);
         
         
         
@@ -645,16 +1004,13 @@ public class PanelVenta extends javax.swing.JPanel {
         });
     }
     
-    private void eliminarProducto() {
+    private void eliminarProducto(Map<String,Object> element) {
         
-        Map element = mapListTextPane1.getSelectedElement();
-        
-        if(element == null) return;
+        if(element == null || !isEditable()) return;
         
         int resp = JOptionPane.showConfirmDialog(this, "¿Eliminar producto "+element.get("nombre")+"?", "Confirmar eliminar producto", JOptionPane.YES_NO_OPTION);
         if(resp == JOptionPane.YES_OPTION){
-            mapListTextPane1.getData().remove(element);
-            mapListTextPane1.setData(mapListTextPane1.getData());
+            items.removeIf(it -> it == element);
             refrescarValores();
         }
     }
@@ -726,6 +1082,21 @@ public class PanelVenta extends javax.swing.JPanel {
                 return null;
             }
 
+            // Norma del IVA: desde ese monto el comprador debe identificarse
+            if (getTotalAPagar() >= FelServicio.LIMITE_CF.doubleValue()
+                    && (!chbFactura.isSelected() || "CF".equals(Util.normalizarDocumento(tNit.getText())))) {
+                JOptionPane.showMessageDialog(this, "Desde " + Util.formatoMonto(FelServicio.LIMITE_CF)
+                        + " la venta necesita el NIT o CUI (DPI) del cliente; no se permite CF.",
+                        "Identifique al cliente", JOptionPane.WARNING_MESSAGE);
+                SwingUtilities.invokeLater(() -> {
+                    if (!chbFactura.isSelected()) {
+                        chbFactura.doClick();
+                    }
+                    tNit.requestFocus();
+                });
+                return null;
+            }
+
             if (!validarStockVentaContraBD(detalle)) {
                 return null;
             }
@@ -787,7 +1158,7 @@ public class PanelVenta extends javax.swing.JPanel {
                 this.setVisible(false);
             }
 
-            JOptionPane.showMessageDialog(this, "Venta finalizada exitosamente");
+            Aviso.exito("Venta finalizada. Cambio:", Util.formatoMonto((Double) info.get("cambio")));
             return ventaGuardada;
 
         }catch(Throwable err){
@@ -800,7 +1171,7 @@ public class PanelVenta extends javax.swing.JPanel {
     
     
     private void abortarVenta(){
-        int resp = JOptionPane.showConfirmDialog(this, "¿Está seguro que desea cancelar, se perderán todos los datos de la venta?","Abortar venta",JOptionPane.YES_NO_OPTION);
+        int resp = JOptionPane.showConfirmDialog(this, "¿Está seguro que desea cancelar? Se perderán todos los datos de la venta.","Abortar venta",JOptionPane.YES_NO_OPTION);
         if(resp == JOptionPane.YES_OPTION){
             this.ventaEnCurso = false;
             this.setVisible(false);
@@ -810,22 +1181,242 @@ public class PanelVenta extends javax.swing.JPanel {
     }
     
     
+    /** Si la venta tiene FEL, primero se anula la FEL y solo entonces la venta. */
     private void anularVenta(){
-        int resp = JOptionPane.showConfirmDialog(this, "¿Está seguro que desea ANULAR esta venta?, La anulación quedará registrada en el histórico de ventas?","Anular venta",JOptionPane.YES_NO_OPTION);
-        if(resp == JOptionPane.YES_OPTION){
-            this.ventaEnCurso = false;
-            this.setVisible(false);
-            try {
-                dbVentas.anular(idVenta);
-            } catch (Exception e) {
-                JOptionPane.showMessageDialog(this, "Error al anular la venta","Error anulacion", JOptionPane.ERROR_MESSAGE);
-                MinistoreDesktop.log.err("Error anulando venta", e);
+        final long id = idVenta;
+        List<Map<String,Object>> vigentes = new ArrayList<>();
+        try {
+            for (Map<String,Object> d : dbFel.listarPorVenta(id)) {
+                if (FelDocumentos.PENDIENTE.equals(d.get("estado")) && esFelReal(d)) {
+                    JOptionPane.showMessageDialog(this, "No se sabe si la FEL de esta venta se emitió. Use \"Verificar FEL\" antes de anular.",
+                            "FEL sin confirmar", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                if (FelDocumentos.EMITIDO.equals(d.get("estado")) || FelDocumentos.ANULANDO.equals(d.get("estado"))) {
+                    vigentes.add(d);
+                }
             }
-            PanelVenta.this.parent.lightRefresh();
+        } catch (RuntimeException e) {
+            MinistoreDesktop.log.err("No se pudo consultar la FEL de la venta", e);
+            JOptionPane.showMessageDialog(this, "No se pudo comprobar si la venta tiene FEL, por lo que no se anuló.",
+                    "Error al anular", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        if (vigentes.isEmpty()) {
+            int resp = JOptionPane.showConfirmDialog(this, "¿Está seguro que desea ANULAR esta venta? La anulación quedará registrada en el histórico de ventas.","Anular venta",JOptionPane.YES_NO_OPTION);
+            if (resp == JOptionPane.YES_OPTION) {
+                anularSoloVenta(id);
+            }
+            return;
+        }
+
+        String motivo = JOptionPane.showInputDialog(this, "Esta venta tiene FEL. Se anularán la FEL y la venta.\nMotivo de la anulación:",
+                "Anular venta y FEL", JOptionPane.WARNING_MESSAGE);
+        if (motivo == null) {
+            return;
+        }
+        if (motivo.isBlank()) {
+            JOptionPane.showMessageDialog(this, "Indique el motivo para anular la FEL.", "Anular venta y FEL", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        DialogFel.enSegundoPlano(this, "Anulando FEL...", () -> {
+            for (Map<String,Object> d : vigentes) {
+                try {
+                    new FelServicio().anular(d, motivo);
+                } catch (FelException e) {
+                    if (esFelReal(d)) {
+                        throw new FelException("La venta NO se anuló porque la FEL no se pudo anular.\n\n" + e.getMessage()
+                                + (e.esIndeterminado() ? "\n\nVuelva a intentarlo en unos minutos." : ""));
+                    }
+                    // Una FEL de pruebas no tiene validez: no debe impedir anular la venta
+                    MinistoreDesktop.log.err("No se anuló la FEL de pruebas de la venta " + id, e);
+                }
+            }
+            return null;
+        }, r -> anularSoloVenta(id), this::recargarVenta);
+    }
+
+    private static boolean esFelReal(Map<String,Object> doc) {
+        return FelConfig.PRODUCCION.equals(doc.get("ambiente"));
+    }
+
+    private void anularSoloVenta(long id) {
+        this.ventaEnCurso = false;
+        this.setVisible(false);
+        try {
+            dbVentas.anular(id);
+        } catch (Exception e) {
+            JOptionPane.showMessageDialog(this, "Error al anular la venta","Error al anular", JOptionPane.ERROR_MESSAGE);
+            MinistoreDesktop.log.err("Error anulando venta", e);
+        }
+        PanelVenta.this.parent.lightRefresh();
+    }
+
+
+    // ------------------------------------------------------------------
+    // Factura electrónica
+    // ------------------------------------------------------------------
+
+    /** Busca la FEL de la venta en pantalla: la de producción tiene prioridad sobre las de pruebas. */
+    private void cargarFel() {
+        Map<String,Object> encontrada = null;
+        felDesconocida = false;
+        try {
+            for (Map<String,Object> d : dbFel.listarPorVenta(idVenta)) {
+                boolean real = esFelReal(d) && !FelDocumentos.NO_EMITIDO.equals(d.get("estado"));
+                if (real || encontrada == null && FelConfig.ambienteActual().equals(d.get("ambiente"))) {
+                    encontrada = d;
+                }
+                if (real) {
+                    break;
+                }
+            }
+        } catch (RuntimeException e) {
+            felDesconocida = true;
+            MinistoreDesktop.log.err("No se pudo consultar la FEL de la venta", e);
+        }
+        this.fel = encontrada;
+        actualizarBotonFel();
+    }
+
+    private String estadoFel() {
+        Map<String,Object> f = fel;
+        return f == null ? FelDocumentos.NO_EMITIDO : String.valueOf(f.get("estado"));
+    }
+
+    /** Se puede llamar desde cualquier hilo. */
+    void actualizarBotonFel() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::actualizarBotonFel);
+            return;
+        }
+        boolean finalizada = idVenta != null && infoVenta != null && "Finalizada".equalsIgnoreCase(String.valueOf(infoVenta.get("estado")));
+        switch (estadoFel()) {
+            case FelDocumentos.NO_EMITIDO -> {
+                btFel.setText("Generar FEL [F7]");
+                btFel.setVisible(finalizada && !felDesconocida && FelConfig.emisionHabilitada());
+            }
+            case FelDocumentos.PENDIENTE, FelDocumentos.ANULANDO -> {
+                btFel.setText("Verificar FEL [F7]");
+                btFel.setVisible(idVenta != null);
+            }
+            default -> {
+                btFel.setText("Ver FEL [F7]");
+                btFel.setVisible(idVenta != null);
+            }
+        }
+        btFel.setToolTipText(fel == null || fel.get("ultimo_error") == null ? null : String.valueOf(fel.get("ultimo_error")));
+    }
+
+    private void accionFel() {
+        final Map<String,Object> documento = fel;
+        switch (estadoFel()) {
+            case FelDocumentos.NO_EMITIDO -> generarFel();
+            case FelDocumentos.PENDIENTE, FelDocumentos.ANULANDO -> DialogFel.enSegundoPlano(this, "Verificando FEL...",
+                    () -> new FelServicio().verificar(documento), r -> {
+                        recargarVenta();
+                        JOptionPane.showMessageDialog(this, r, "Verificar FEL", JOptionPane.INFORMATION_MESSAGE);
+                    }, this::recargarVenta);
+            default -> DialogFel.mostrar(this, documento);
         }
     }
-    
-    
+
+    private void generarFel() {
+        final long id = idVenta;
+        FelServicio.Receptor receptor = DialogFel.pedirReceptor(infoVenta);
+        if (receptor == null) {
+            return;
+        }
+        DialogFel.enSegundoPlano(this, "Generando FEL...", () -> new FelServicio().emitir(id, receptor), aviso -> {
+            recargarVenta();
+            if (aviso == null) {
+                Aviso.exito("FEL generada" + (esFelReal(fel) ? "" : " en pruebas") + ". Número:", String.valueOf(fel.get("numero")));
+            } else {
+                JOptionPane.showMessageDialog(this, aviso, "Revise la FEL", JOptionPane.WARNING_MESSAGE);
+            }
+        }, this::recargarVenta);
+    }
+
+    /** Vuelve a mostrar la venta con el estado actual de su FEL. */
+    private void recargarVenta() {
+        if (idVenta != null && infoVenta != null) {
+            mostrarVenta(infoVenta);
+        }
+    }
+
+    /** Datos de la FEL para el comprobante; vacío si la venta no tiene. */
+    private String textoFel() {
+        Map<String,Object> f = fel;
+        if (f == null || idVenta == null || f.get("numero_autorizacion") == null) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        String raya = Util.rpad("", ANCHO_COMPROBANTE, '-') + "\n";
+        sb.append(raya);
+        if (!esFelReal(f)) {
+            sb.append("DOCUMENTO DE PRUEBA, SIN VALIDEZ FISCAL\n");
+        }
+        if (FelDocumentos.ANULADO.equals(f.get("estado"))) {
+            sb.append("*** FACTURA ANULADA ***\n");
+        }
+        FelXml x = null;
+        try {
+            x = new FelXml(valorTexto(f.get("xml")));
+        } catch (IllegalArgumentException e) {
+            MinistoreDesktop.log.err("FEL sin XML legible: venta " + idVenta, null);
+        }
+        if (x != null) {
+            lineaFel(sb, "", "DOCUMENTO TRIBUTARIO ELECTRÓNICO");
+            lineaFel(sb, "", x.tipo());
+            lineaFel(sb, "", x.atributo("Emisor", "NombreComercial"));
+            lineaFel(sb, "Emisor: ", x.atributo("Emisor", "NombreEmisor"));
+            lineaFel(sb, "NIT emisor: ", x.atributo("Emisor", "NITEmisor"));
+            lineaFel(sb, "Dirección: ", x.direccionEmisor());
+        }
+        lineaFel(sb, "Autorización: ", valorTexto(f.get("numero_autorizacion")));
+        lineaFel(sb, "Serie: ", valorTexto(f.get("serie")) + "  Número: " + valorTexto(f.get("numero")));
+        lineaFel(sb, "Emisión: ", f.get("fecha_emision") instanceof Date d ? Util.formatFechaHora(d) : "");
+        lineaFel(sb, "Certificación: ", f.get("fecha_certificacion") instanceof Date d ? Util.formatFechaHora(d) : "");
+        lineaFel(sb, "NIT/CUI cliente: ", valorTexto(f.get("id_receptor")));
+        lineaFel(sb, "Cliente: ", valorTexto(f.get("nombre_receptor")));
+        lineaFel(sb, "Dirección: ", valorTexto(f.get("direccion_receptor")));
+        if (x != null) {
+            lineaFel(sb, "Total FEL: ", Util.formatoMonto(x.granTotal()));
+            if (x.iva() != null) {
+                lineaFel(sb, "IVA incluido: ", Util.formatoMonto(x.iva()));
+            }
+            for (String frase : x.frases()) {
+                lineaFel(sb, "", frase);
+            }
+            lineaFel(sb, "Certificador: ", x.texto("NombreCertificador"));
+            lineaFel(sb, "NIT certificador: ", x.texto("NITCertificador"));
+        }
+        return sb.append(raya).toString();
+    }
+
+    /** Agrega el dato partiéndolo por palabras en líneas del ancho del comprobante. */
+    private static void lineaFel(StringBuilder sb, String nombre, String valor) {
+        if (valor == null || valor.isBlank()) {
+            return;
+        }
+        StringBuilder linea = new StringBuilder(nombre.trim());
+        for (String palabra : valor.trim().split("\\s+")) {
+            String p = palabra;
+            if (linea.length() > 0 && linea.length() + 1 + p.length() > ANCHO_COMPROBANTE) {
+                sb.append(linea).append('\n');
+                linea.setLength(0);
+            }
+            while (p.length() > ANCHO_COMPROBANTE) {
+                sb.append(p, 0, ANCHO_COMPROBANTE).append('\n');
+                p = p.substring(ANCHO_COMPROBANTE);
+            }
+            linea.append(linea.length() > 0 ? " " : "").append(p);
+        }
+        sb.append(linea).append('\n');
+    }
+
+
     private Map<String, Object> resolverDatosFacturacion() {
         Map<String, Object> datos = new HashMap<>();
 
@@ -856,8 +1447,8 @@ public class PanelVenta extends javax.swing.JPanel {
 
         String nit = Util.normalizarDocumento(tNit.getText());
 
-        if (!nit.equals("CF") && !Util.validarNIT(nit)) {
-            throw new RuntimeException("El NIT ingresado no es válido");
+        if (!Util.validarDocumento(nit)) {
+            throw new RuntimeException("Ingrese un NIT válido, un CUI (DPI) de 13 dígitos o CF");
         }
 
         Map<String, Object> cliente = dbclientes.findByDocumento(nit);
@@ -878,7 +1469,7 @@ public class PanelVenta extends javax.swing.JPanel {
             throw new RuntimeException("Ingrese el nombre del cliente");
         }
         if (tDireccion.getText().isBlank()) {
-            throw new RuntimeException("Ingrese la direccion del cliente");
+            tDireccion.setText("Ciudad");
         }
 
         datos.put("factura_nit", nit);
@@ -981,7 +1572,7 @@ public class PanelVenta extends javax.swing.JPanel {
 
         setBackground(new java.awt.Color(255, 255, 255));
 
-        jLabel1.setText("Cod / Nom Producto:");
+        jLabel1.setText("Producto:");
 
         suggestTextField1.setToolTipText("Escribir código o nombre del producto");
         suggestTextField1.setFont(new java.awt.Font("Noto Sans", 0, 18)); // NOI18N
@@ -1022,7 +1613,7 @@ public class PanelVenta extends javax.swing.JPanel {
         });
 
         jLabel2.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
-        jLabel2.setText("Total: ");
+        jLabel2.setText("Subtotal:");
 
         lEfectivo.setText("Efectivo:");
 
@@ -1104,7 +1695,7 @@ public class PanelVenta extends javax.swing.JPanel {
         tTotalAPagar.setPreferredSize(new java.awt.Dimension(35, 35));
 
         jLabel5.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
-        jLabel5.setText("A Pagar: ");
+        jLabel5.setText("Total a pagar");
 
         chbFactura.setText("Factura");
         chbFactura.setToolTipText("Marque si el cliente desea factura");
@@ -1143,7 +1734,7 @@ public class PanelVenta extends javax.swing.JPanel {
         tDireccion.setText("Ciudad");
         tDireccion.setToolTipText("Correo del cliente");
 
-        lDirecicon.setText("Direccion:");
+        lDirecicon.setText("Dirección:");
 
         btAnularVenta.setBackground(new java.awt.Color(255, 0, 51));
         btAnularVenta.setForeground(new java.awt.Color(255, 255, 255));
@@ -1174,7 +1765,7 @@ public class PanelVenta extends javax.swing.JPanel {
         lDescuentoSobreTotal.setText("Monto del descuento:");
 
         lPorqueDescuentoSobreTotal.setHorizontalAlignment(javax.swing.SwingConstants.CENTER);
-        lPorqueDescuentoSobreTotal.setText("¿Porqué se aplica el descuento?");
+        lPorqueDescuentoSobreTotal.setText("¿Por qué se aplica el descuento?");
 
         tDescuentoSobreTotal.setFont(new java.awt.Font("Noto Sans", 1, 18)); // NOI18N
         tDescuentoSobreTotal.setHorizontalAlignment(javax.swing.JTextField.RIGHT);
@@ -1365,7 +1956,7 @@ public class PanelVenta extends javax.swing.JPanel {
                 .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
         );
 
-        jLabel6.setText("#");
+        jLabel6.setText("Cantidad:");
 
         tCantidad.setEditable(false);
         tCantidad.setFont(new java.awt.Font("Noto Sans", 0, 18)); // NOI18N
@@ -1482,7 +2073,7 @@ public class PanelVenta extends javax.swing.JPanel {
             imprimir(mapListTextPane1);
         } catch (Exception e) {
             MinistoreDesktop.log.err("Error al imprimir", e);
-            JOptionPane.showMessageDialog(this, "Error al enviar la impresion: "+e.getMessage(),"Error de impresion",JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Error al enviar la impresión: "+e.getMessage(),"Error de impresión",JOptionPane.ERROR_MESSAGE);
         }
     }//GEN-LAST:event_jButton1ActionPerformed
 
@@ -1569,40 +2160,55 @@ public class PanelVenta extends javax.swing.JPanel {
     
 
     
+    /** Caracteres de una línea completa del comprobante. */
+    private static final int ANCHO_COMPROBANTE = 59;
+    private static final int LETRA_MINIMA_IMPRESION = 5;
+
     public static void imprimir(JTextPane original)
         throws PrinterException {
 
-        // 1. Clonar documento (mantiene imágenes y estilos)
+        // El diálogo va primero: el tamaño de la letra depende del papel elegido
+        java.awt.print.PrinterJob job = java.awt.print.PrinterJob.getPrinterJob();
+        javax.print.attribute.PrintRequestAttributeSet opciones =
+                new javax.print.attribute.HashPrintRequestAttributeSet();
+        if (!job.printDialog(opciones)) {
+            return;
+        }
+        JTextPane printPane = prepararImpresion(original, job.getPageFormat(opciones).getImageableWidth());
+        printPane.print(null, null, false, job.getPrintService(), opciones, true);
+    }
+
+    /**
+     * Copia el comprobante con la misma letra de ancho fijo de la pantalla, para
+     * que las columnas queden alineadas. Usa el tamaño configurado, o uno menor
+     * si las líneas no caben en el ancho del papel (en puntos).
+     */
+    static JTextPane prepararImpresion(JTextPane original, double anchoPapel) {
         JTextPane printPane = new JTextPane();
+        printPane.setBorder(BorderFactory.createEmptyBorder());
+        printPane.setBackground(java.awt.Color.WHITE);
         StyledDocument printDoc =
                 clonarDocumentoConImagenes(original.getStyledDocument());
         printPane.setDocument(printDoc);
 
-        // 2. Fuente más pequeña solo para impresión
+        int size = Integer.parseInt(Resources.p("app.print.font.size").trim());
+        // Medida exacta: la de pantalla se redondea a píxeles enteros
+        java.awt.font.FontRenderContext exacta = new java.awt.font.FontRenderContext(null, true, true);
+        String linea = "-".repeat(ANCHO_COMPROBANTE + 1);
+        while (size > LETRA_MINIMA_IMPRESION && new Font(Estilos.FUENTE_FIJA, Font.PLAIN, size)
+                .getStringBounds(linea, exacta).getWidth() > anchoPapel) {
+            size--;
+        }
+        printPane.setFont(new Font(Estilos.FUENTE_FIJA, Font.PLAIN, size));
+
+        // La letra se fija en el texto: la del panel original no se copia con el documento
         SimpleAttributeSet attrs = new SimpleAttributeSet();
-        StyleConstants.setFontSize(attrs, Integer.parseInt(Resources.p("app.print.font.size")));
+        StyleConstants.setFontFamily(attrs, Estilos.FUENTE_FIJA);
+        StyleConstants.setFontSize(attrs, size);
+        StyleConstants.setForeground(attrs, java.awt.Color.BLACK);
+        StyleConstants.setBackground(attrs, java.awt.Color.WHITE); // sin la línea resaltada
         printDoc.setCharacterAttributes(0, printDoc.getLength(), attrs, false);
-        printPane.print();
-       
-////        // 3. Configurar impresión
-////        PrinterJob job = PrinterJob.getPrinterJob();
-////        PageFormat pf = job.defaultPage();
-////
-////        // Tamaño CARTA: 8.5 x 11 pulgadas
-////        Paper paper = new Paper();
-////        paper.setSize(612, 792); // puntos (72 * pulgadas)
-////
-////        // Márgenes (0.5 pulgadas)
-////        paper.setImageableArea(36, 36, 540, 720);
-////
-////        pf.setPaper(paper);
-////        pf.setOrientation(PageFormat.LANDSCAPE);
-////
-////        job.setPrintable(printPane.getPrintable(null, null), pf);
-////
-////        if (job.printDialog()) {
-////            job.print();
-////        }
+        return printPane;
     }
 
     

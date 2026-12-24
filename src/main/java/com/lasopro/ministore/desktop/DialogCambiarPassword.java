@@ -33,13 +33,13 @@ public class DialogCambiarPassword extends JDialog {
 
     private void initComponents() {
         setTitle("Cambiar contraseña");
-        setBackground(java.awt.Color.WHITE);
+        setBackground(Estilos.FONDO);
         setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         setResizable(false);
 
         JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBackground(java.awt.Color.WHITE);
-        panel.setBorder(new EmptyBorder(12, 12, 12, 12));
+        panel.setBackground(Estilos.FONDO);
+        panel.setBorder(new EmptyBorder(16, 20, 8, 20));
 
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(4, 4, 4, 4);
@@ -88,11 +88,13 @@ public class DialogCambiarPassword extends JDialog {
         panel.add(tPassConfirmar, gbc);
 
         JPanel buttons = new JPanel();
-        buttons.setBackground(java.awt.Color.WHITE);
+        buttons.setBackground(Estilos.FONDO);
         JButton bAceptar = new JButton("Guardar");
         JButton bCancelar = new JButton("Cancelar");
-        buttons.add(bAceptar);
+        buttons.setBorder(new EmptyBorder(0, 0, 8, 0));
         buttons.add(bCancelar);
+        buttons.add(bAceptar);
+        Estilos.principal(bAceptar);
 
         bAceptar.addActionListener(e -> guardar());
         bCancelar.addActionListener(e -> dispose());

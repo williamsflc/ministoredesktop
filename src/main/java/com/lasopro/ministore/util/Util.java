@@ -104,6 +104,39 @@ public class Util {
         return localDateFormatter.format(date);
     }
     
+    private static final java.time.format.DateTimeFormatter FORMATO_FECHA = java.time.format.DateTimeFormatter.ofPattern("dd/MM/uuuu");
+    private static final java.time.format.DateTimeFormatter FORMATO_FECHA_ENTRADA =
+            java.time.format.DateTimeFormatter.ofPattern("d/M/uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT);
+
+    /** Fecha opcional: un texto vacío equivale a null. */
+    public static LocalDate parseFecha(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        return LocalDate.parse(texto.trim(), FORMATO_FECHA_ENTRADA);
+    }
+
+    /** Fecha y hora para mostrar en pantalla: dd/MM/yyyy HH:mm */
+    public static String formatFechaHora(Date fecha) {
+        return fecha == null ? "" : new SimpleDateFormat("dd/MM/yyyy HH:mm").format(fecha);
+    }
+
+    /** Cada driver JDBC devuelve las columnas DATE con un tipo distinto (SQLite: texto ISO). */
+    public static String formatFecha(Object value) {
+        if (value == null) {
+            return "";
+        }
+        LocalDate fecha;
+        if (value instanceof java.sql.Timestamp ts) {
+            fecha = ts.toLocalDateTime().toLocalDate();
+        } else if (value instanceof java.sql.Date date) {
+            fecha = date.toLocalDate();
+        } else {
+            fecha = LocalDate.parse(value.toString().substring(0, 10));
+        }
+        return FORMATO_FECHA.format(fecha);
+    }
+
     /**
      * Converts the date object to string in standar format
      * @param date
@@ -394,6 +427,16 @@ public class Util {
         }
 
         return verificadorChar == verificadorEsperado;
+    }
+
+    /** CF, un NIT con dígito verificador correcto o un CUI (DPI) de 13 dígitos. */
+    public static boolean validarDocumento(String doc) {
+        String d = normalizarDocumento(doc);
+        return "CF".equals(d) || esCui(d) || validarNIT(d);
+    }
+
+    public static boolean esCui(String doc) {
+        return normalizarDocumento(doc).matches("\\d{13}");
     }
 
     public static String normalizarDocumento(String doc) {

@@ -52,9 +52,42 @@ public class HistoricoInventario {
     }
 
     public void insert(Map<String, Object> info) {
-        String sql = Resources.p("query.historico-inventario.insert");
+        db.execute(Resources.getDsName(), Resources.p("query.historico-inventario.insert"), parametros(info));
+    }
 
-        Object[] params = new Object[8];
+    /**
+     * Suma al stock los productos de un pedido y deja su registro en el
+     * historial. Si algo falla no se guarda ningún producto.
+     *
+     * @param pedido proveedor_id, numero_pedido y fecha_pedido
+     * @param cantidades cantidad recibida por id de producto
+     */
+    public void registrarPedido(Map<String, Object> pedido, Map<Object, Double> cantidades) {
+        String sql = Resources.p("query.historico-inventario.insert");
+        String user = MinistoreDesktop.getCurrentUser().getUser();
+        db.runInTransaction(Resources.getDsName(), conn -> {
+            for (Map.Entry<Object, Double> e : cantidades.entrySet()) {
+                // Se actualiza antes de leer para que otra caja no cambie el stock en medio
+                int filas = DBUtils.executeUpdate(conn,
+                        "UPDATE productos SET stock = (coalesce(stock, 0) + ?) WHERE id = ?", e.getValue(), e.getKey());
+                if (filas == 0) {
+                    throw new java.sql.SQLException("Uno de los productos ya no existe (id=" + e.getKey() + ")");
+                }
+                double nuevo = ((Number) DBUtils.queryScalar(conn,
+                        "SELECT stock FROM productos WHERE id = ?", e.getKey())).doubleValue();
+                Map<String, Object> info = new java.util.HashMap<>(pedido);
+                info.put("accion", "INGRESO_PEDIDO");
+                info.put("user", user);
+                info.put("stock_actual", nuevo - e.getValue());
+                info.put("nuevo_stock", nuevo);
+                info.put("producto_id", e.getKey());
+                DBUtils.executeUpdate(conn, sql, parametros(info));
+            }
+        });
+    }
+
+    private static Object[] parametros(Map<String, Object> info) {
+        Object[] params = new Object[9];
         params[0] = info.get("fecha") != null ? info.get("fecha") : new Date(Calendar.getInstance().getTimeInMillis());
         params[1] = info.get("proveedor_id");
         params[2] = info.get("numero_pedido");
@@ -63,7 +96,7 @@ public class HistoricoInventario {
         params[5] = info.get("stock_actual");
         params[6] = info.get("nuevo_stock");
         params[7] = info.get("producto_id");
-
-        db.execute(Resources.getDsName(), sql, params);
+        params[8] = info.get("fecha_pedido");
+        return params;
     }
 }

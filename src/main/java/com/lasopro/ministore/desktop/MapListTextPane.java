@@ -39,11 +39,11 @@ public class MapListTextPane extends JTextPane {
         actionListener = new ArrayList<>();
         setEditable(false);
         setOpaque(true);
-        setBackground(Color.WHITE);
+        setBackground(Estilos.FONDO);
         //setFont(new Font("Monospaced", Font.PLAIN, 15));
 
-        StyleConstants.setBackground(normalStyle, Color.WHITE);
-        StyleConstants.setBackground(selectedStyle, new Color(200, 230, 255)); // celeste claro
+        StyleConstants.setBackground(normalStyle, Estilos.FONDO);
+        StyleConstants.setBackground(selectedStyle, Estilos.PRIMARIO_SUAVE);
 
         // Detectar cambio de línea por mouse o teclado
         addCaretListener(this::onCaretUpdate);
@@ -120,6 +120,16 @@ public class MapListTextPane extends JTextPane {
             return null;
         }
         return data.get(selectedIndex);
+    }
+
+    /** Posición en pantalla de la línea del producto, o null si aún no se ha dibujado. */
+    Rectangle lineaDeProducto(int fila) {
+        try {
+            java.awt.geom.Rectangle2D r = modelToView2D(getLineStartOffset(headerLines + 2 + fila));
+            return r == null ? null : r.getBounds();
+        } catch (BadLocationException | RuntimeException e) {
+            return null;
+        }
     }
 
     /* ================================

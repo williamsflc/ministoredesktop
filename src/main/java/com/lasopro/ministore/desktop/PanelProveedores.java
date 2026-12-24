@@ -21,6 +21,7 @@ public class PanelProveedores extends javax.swing.JPanel implements PanelInterfa
      */
     public PanelProveedores() {
         initComponents();
+        aplicarEstilo();
         db = new Proveedores();
         
         DefaultTableModel model = new DefaultTableModel();
@@ -28,7 +29,7 @@ public class PanelProveedores extends javax.swing.JPanel implements PanelInterfa
         model.addColumn("Nombre");
         model.addColumn("Teléfono");
         model.addColumn("E-mail");
-        model.addColumn("Direccion");
+        model.addColumn("Dirección");
         
         model.addTableModelListener(e -> {
             if (e.getType() == TableModelEvent.UPDATE) {
@@ -62,6 +63,16 @@ public class PanelProveedores extends javax.swing.JPanel implements PanelInterfa
     }
     
     
+    private void aplicarEstilo() {
+        Estilos.normalizar(this);
+        Estilos.principal(btAgregar);
+        Estilos.formulario(jPanel2,
+                Estilos.fila(jLabel1, tNombre), Estilos.fila(jLabel2, tTelefono),
+                Estilos.fila(jLabel3, tEmail), Estilos.fila(jLabel5, tDireccion),
+                Estilos.fila(Estilos.barra(null, btLimpiar, btAgregar)));
+        Estilos.catalogo(this, jPanel2, 620, jLabel4, tBuscar, btEliminar, jScrollPane1, tablaProveedores);
+    }
+
     @Override
     public final void refresh(){
         MinistoreDesktop.runInThread("Actualizando proveedores...", () -> {
@@ -79,14 +90,11 @@ public class PanelProveedores extends javax.swing.JPanel implements PanelInterfa
             pr = db.search(1, 10000, text);
         }
 
-        DefaultTableModel model = (DefaultTableModel)tablaProveedores.getModel();
-        for(int i=model.getRowCount()-1 ; i>=0 ; i--){
-            model.removeRow(i);
+        java.util.List<Object[]> filas = new java.util.ArrayList<>();
+        for (Map<String, Object> p : pr.getData()) {
+            filas.add(new Object[]{ p.get("id"), p.get("nombre"), p.get("telefono"), p.get("email"), p.get("direccion")  });
         }
-
-        for(Map<String,Object> p: pr.getData()){
-            model.addRow(new Object[]{ p.get("id"), p.get("nombre"), p.get("telefono"), p.get("email"), p.get("direccion")  });
-        }
+        Estilos.llenar(tablaProveedores, filas);
     }
     
     @Override
@@ -123,7 +131,7 @@ public class PanelProveedores extends javax.swing.JPanel implements PanelInterfa
         setBackground(new java.awt.Color(255, 255, 255));
 
         jPanel2.setBackground(new java.awt.Color(255, 255, 255));
-        jPanel2.setBorder(javax.swing.BorderFactory.createTitledBorder("[+] Agregar nuevo proveedor"));
+        jPanel2.setBorder(javax.swing.BorderFactory.createTitledBorder("Agregar nuevo proveedor"));
 
         jLabel1.setText("Nombre:");
 
@@ -137,7 +145,7 @@ public class PanelProveedores extends javax.swing.JPanel implements PanelInterfa
 
         tEmail.setMinimumSize(new java.awt.Dimension(64, 30));
 
-        jLabel5.setText("Direccion:");
+        jLabel5.setText("Dirección:");
 
         tDireccion.setMinimumSize(new java.awt.Dimension(64, 30));
 
@@ -148,7 +156,7 @@ public class PanelProveedores extends javax.swing.JPanel implements PanelInterfa
             }
         });
 
-        btAgregar.setText("+ Agregar");
+        btAgregar.setText("Agregar");
         btAgregar.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent evt) {
                 btAgregarActionPerformed(evt);
@@ -307,7 +315,7 @@ public class PanelProveedores extends javax.swing.JPanel implements PanelInterfa
         
         int selected = tablaProveedores.getSelectedRow();
         if(selected < 0){
-            JOptionPane.showMessageDialog(this, "Debe selecionar un proveedor para eliminarlo");
+            JOptionPane.showMessageDialog(this, "Debe seleccionar un proveedor para eliminarlo");
             return;
         }
         int res = JOptionPane.showConfirmDialog(this, "¿Desea eliminar el proveedor con nombre '"+tablaProveedores.getValueAt(selected, 1)+"' ?", "Eliminar proveedor", JOptionPane.YES_NO_CANCEL_OPTION);

@@ -48,6 +48,7 @@ CREATE TABLE historico_inventario (
     fecha DATETIME NOT NULL,
     proveedor_id INTEGER,
     numero_pedido VARCHAR(255),
+    fecha_pedido DATE,
     accion VARCHAR(255),
     `user` VARCHAR(255),
     stock_actual DOUBLE,
@@ -73,7 +74,9 @@ CREATE TABLE productos (
     usuario_creo VARCHAR(255),
     usuario_modifico VARCHAR(255),
     activo VARCHAR(50),
-    min_stock DOUBLE DEFAULT 0
+    min_stock DOUBLE DEFAULT 0,
+    fecha_vencimiento DATE,
+    bien_servicio VARCHAR(1)
 )
 [GO]
 
@@ -116,6 +119,42 @@ CREATE TABLE venta_detalle (
     descuento DOUBLE
 )
 [GO]
+
+-- fel_documento definition: facturas electronicas (FEL). El XML es el documento legal
+CREATE TABLE fel_documento (
+    id INTEGER AUTO_INCREMENT PRIMARY KEY,
+    venta_id INTEGER NOT NULL,
+    ambiente VARCHAR(20) NOT NULL,
+    estado VARCHAR(20) NOT NULL,
+    tipo_dte VARCHAR(10),
+    numero_autorizacion VARCHAR(64),
+    serie VARCHAR(40),
+    numero VARCHAR(100),
+    numero_acceso VARCHAR(100),
+    fecha_emision DATETIME,
+    fecha_certificacion DATETIME,
+    id_receptor VARCHAR(40),
+    nombre_receptor TEXT,
+    direccion_receptor TEXT,
+    correo_receptor VARCHAR(255),
+    total DOUBLE,
+    xml LONGTEXT,
+    xml_anulacion LONGTEXT,
+    solicitud_json LONGTEXT,
+    fecha_solicitud DATETIME,
+    intentos INTEGER,
+    ultimo_error TEXT,
+    fecha_anulacion DATETIME,
+    motivo_anulacion TEXT,
+    usuario_anulo VARCHAR(255),
+    usuario_creo VARCHAR(255),
+    fecha_creacion DATETIME,
+    CONSTRAINT uq_fel_venta UNIQUE (venta_id, ambiente)
+)
+[GO]
+CREATE UNIQUE INDEX uq_fel_autorizacion ON fel_documento (numero_autorizacion)
+[GO]
+
 
 CREATE TABLE ventas (
     id INTEGER AUTO_INCREMENT PRIMARY KEY,
