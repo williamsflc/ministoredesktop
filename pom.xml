@@ -53,6 +53,8 @@
         </dependency>
     </dependencies>
     <build>
+    <!-- Nombre fijo: es el que buscan los iniciadores MiniStoreDesktop.bat y .sh -->
+    <finalName>MinistoreDesktop</finalName>
     <plugins>
         <plugin>
             <groupId>org.apache.maven.plugins</groupId>
@@ -89,4 +91,40 @@
     </plugins>
     
 </build>
+    <profiles>
+        <!-- mvn clean package -Pzip : genera en packaged/ el zip para los usuarios -->
+        <profile>
+            <id>zip</id>
+            <properties>
+                <zip.nombre>MinistoreDesktop-1-0</zip.nombre>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-assembly-plugin</artifactId>
+                        <version>3.7.1</version>
+                        <executions>
+                            <execution>
+                                <id>zip</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>single</goal>
+                                </goals>
+                                <configuration>
+                                    <descriptors>
+                                        <descriptor>src/main/dist/zip.xml</descriptor>
+                                    </descriptors>
+                                    <finalName>${zip.nombre}</finalName>
+                                    <appendAssemblyId>false</appendAssemblyId>
+                                    <attach>false</attach>
+                                    <outputDirectory>${project.basedir}/packaged</outputDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

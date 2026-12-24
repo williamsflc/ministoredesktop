@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Contenido del zip que se entrega a los usuarios (mvn package -Pzip) -->
+<assembly xmlns="http://maven.apache.org/ASSEMBLY/2.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/ASSEMBLY/2.2.0 https://maven.apache.org/xsd/assembly-2.2.0.xsd">
+    <id>zip</id>
+    <formats>
+        <format>zip</format>
+    </formats>
+    <baseDirectory>MinistoreDesktop</baseDirectory>
+    <dependencySets>
+        <dependencySet>
+            <outputDirectory>lib</outputDirectory>
+            <useProjectArtifact>false</useProjectArtifact>
+            <scope>runtime</scope>
+        </dependencySet>
+    </dependencySets>
+    <files>
+        <file>
+            <source>${project.build.directory}/${project.build.finalName}.jar</source>
+        </file>
+        <file>
+            <source>MiniStoreDesktop.bat</source>
+            <lineEnding>dos</lineEnding>
+        </file>
+        <file>
+            <source>MiniStoreDesktop.sh</source>
+            <lineEnding>unix</lineEnding>
+            <fileMode>0755</fileMode>
+        </file>
+        <file>
+            <source>src/main/dist/LEEME.txt</source>
+            <lineEnding>dos</lineEnding>
+        </file>
+    </files>
+    <fileSets>
+        <!-- Lista cerrada: res/db.properties tiene credenciales y nunca debe ir en el zip -->
+        <fileSet>
+            <directory>res</directory>
+            <includes>
+                <include>app.properties</include>
+                <include>logo.png</include>
+                <include>splash.gif</include>
+                <include>*.sql</include>
+            </includes>
+        </fileSet>
+    </fileSets>
+</assembly>

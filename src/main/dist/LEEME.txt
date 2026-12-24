@@ -1,0 +1,33 @@
+MINISTORE DESKTOP
+=================
+
+Requisito: Java 17 o superior, de 64 bits.
+  Windows y Linux:  https://adoptium.net
+  Debian / Ubuntu:  sudo apt install openjdk-17-jre
+                    (la variante "headless" no sirve)
+
+Para ejecutar
+-------------
+1. Descomprima todo el zip en una carpeta donde pueda escribir, por ejemplo
+   Documentos. No use "Archivos de programa" ni abra la aplicacion desde
+   dentro del zip.
+2. Windows: doble clic en MiniStoreDesktop.bat
+   Linux:   ./MiniStoreDesktop.sh
+            Si no tiene permiso de ejecucion: chmod +x MiniStoreDesktop.sh
+3. La primera vez, un asistente crea la base de datos y el usuario
+   administrador.
+
+Si Java esta instalado pero no se encuentra, defina la variable JAVA_HOME.
+Tambien puede copiar un Java dentro de esta carpeta con el nombre "jre".
+
+Para actualizar una instalacion existente
+-----------------------------------------
+Cierre la aplicacion y respalde su carpeta. Copie encima el contenido del zip
+nuevo. Sus datos no vienen en el zip, por lo que se conservan:
+  data/               base de datos local (SQLite)
+  res/db.properties   conexion a la base de datos
+Si reemplazo res/logo.png por su propio logo, vuelva a copiarlo despues.
+
+Si algo falla
+-------------
+Revise app.log y, en Windows, arranque.log, en esta misma carpeta.

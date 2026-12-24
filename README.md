@@ -16,7 +16,7 @@ Descargar e instalar binarios:
 
   1. Confirmar que el equipo tiene instalado Java 17 o superior
   2. Descargar el archivo comprimido: [MinistoreDesktop-1-0.zip](packaged/MinistoreDesktop-1-0.zip)
-  3. Descomprimir en cualquier ruta y ejecutar el archivo MiniStoreDesktop.bat (Para Windows)
+  3. Descomprimir en una carpeta con permiso de escritura y ejecutar `MiniStoreDesktop.bat` en Windows o `./MiniStoreDesktop.sh` en Linux
 
 Capturas:
 --
@@ -60,7 +60,7 @@ mvn clean package
 
 Maven generará:
 
-- `target/MinistoreDesktop-1.0-SNAPSHOT.jar`: archivo ejecutable de la aplicación.
+- `target/MinistoreDesktop.jar`: archivo ejecutable de la aplicación.
 - `target/lib/`: dependencias necesarias durante la ejecución.
 
 Para compilar sin borrar previamente `target/`:
@@ -68,6 +68,14 @@ Para compilar sin borrar previamente `target/`:
 ```bash
 mvn package
 ```
+
+### Zip para los usuarios
+
+```bash
+mvn clean package -Pzip
+```
+
+Genera `packaged/MinistoreDesktop-1-0.zip` con la aplicación, sus dependencias, `res/` y los iniciadores para Windows y Linux. Nunca incluye `res/db.properties` ni `data/`. El contenido se define en `src/main/dist/zip.xml` y el nombre, en la propiedad `zip.nombre` de `pom.xml`.
 
 ## Ejecución
 
@@ -78,18 +86,20 @@ Ejecute los comandos desde la raíz del proyecto. Esto es importante porque la a
 Después de construir el proyecto:
 
 ```bash
-java -jar target/MinistoreDesktop-1.0-SNAPSHOT.jar
+java -jar target/MinistoreDesktop.jar
 ```
 
-### En Windows
-
-También puede ejecutar:
+### Con los iniciadores
 
 ```bat
 MiniStoreDesktop.bat
 ```
 
-El script utiliza el comando `java` disponible en `PATH`. Si Java no está configurado globalmente, edite la variable `JAVA_EXEC` del archivo y coloque la ruta al ejecutable.
+```bash
+./MiniStoreDesktop.sh
+```
+
+Son los mismos que se incluyen en el zip. Usan el primer Java 17 o superior que encuentren en la carpeta `jre/`, en `JAVA_HOME` o en `PATH`, y explican el problema si no hay ninguno.
 
 ### Desde NetBeans
 
@@ -123,8 +133,11 @@ Para iniciar nuevamente el asistente en un entorno de desarrollo, cierre la apli
 .
 ├── pom.xml                 Configuración de Maven
 ├── MiniStoreDesktop.bat    Script de ejecución para Windows
+├── MiniStoreDesktop.sh     Script de ejecución para Linux
+├── packaged/               Zip para los usuarios
 ├── res/                    Configuración y scripts SQL por motor
 ├── data/                   Bases de datos SQLite locales
+├── src/main/dist/          Contenido y descripción del zip
 └── src/main/java/          Código fuente Java
 ```
 
